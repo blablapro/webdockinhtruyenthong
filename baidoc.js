@@ -1884,8 +1884,555 @@
     }));
   }
 
+  // ---------------- Trình đọc văn bản (TTS — bên Rôma) ----------------
+  const ROMA_PRAYER_LAY_CHA =
+    'Lạy Cha chúng tôi ở trên trời, chúng tôi nguyện danh Cha cả sáng, nước Cha trị đến, vâng ý Cha dưới đất bằng trên trời vậy. ' +
+    'Xin Cha cho chúng tôi rầy hằng ngày dùng đủ; và tha nợ chúng tôi, như chúng tôi cũng tha kẻ có nợ chúng tôi, lại chớ để chúng tôi sa chước cám dỗ, bèn chữa chúng tôi cho khỏi sự dữ. A-men.';
+  const ROMA_PRAYER_KINH_MUNG =
+    'Kính mừng Maria đầy ơn phúc, Đức Chúa Trời ở cùng Bà, Bà có phúc lạ hơn mọi người nữ, và Giê-su Con lòng Bà gồm phúc lạ. ' +
+    'Thánh Maria Đức Mẹ Chúa Trời, cầu cho chúng tôi là kẻ có tội, khi nay và trong giờ lâm tử. A-men.';
+  const ROMA_PRAYER_SANG_DANH =
+    'Sáng danh Đức Chúa Cha, và Đức Chúa Con, và Đức Chúa Thánh Thần. ' +
+    'Như đã có trước vô cùng, và bây giờ, và hằng có, và đời đời chẳng cùng. A-men.';
+  const ROMA_THREE_PRAYERS = ROMA_PRAYER_LAY_CHA + ' ' + ROMA_PRAYER_KINH_MUNG + ' ' + ROMA_PRAYER_SANG_DANH;
+
+  const ROMAN_ORD_VI = {
+    I: 'thứ nhất', II: 'thứ hai', III: 'thứ ba', IV: 'thứ tư',
+    V: 'thứ năm', VI: 'thứ sáu', VII: 'thứ bảy', VIII: 'thứ tám',
+    IX: 'thứ chín', X: 'thứ mười', XI: 'thứ mười một', XII: 'thứ mười hai',
+  };
+
+  function cleanTtsText(raw) {
+    let s = String(raw || '')
+      .replace(/[✠✝*]/g, ' ')
+      .replace(/[℣℟]\.\s*/g, '')
+      .replace(/—|–/g, ', ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    // Chuyển số La Mã trong tiêu đề bài đọc / phiên canh / tiên tri sang số thứ tự tiếng Việt
+    s = s.replace(/\b(Bài đọc|Bài tiên tri|Phiên canh thứ)\s+(XII|XI|IX|VIII|VII|VI|IV|III|II|I|V|X)\b/g, (_, prefix, rom) => {
+      const ord = ROMAN_ORD_VI[rom] || rom;
+      if (prefix.endsWith('thứ')) return 'Phiên canh ' + ord;
+      return prefix + ' ' + ord;
+    });
+    // Chuẩn phát âm một số tên riêng An Nam xưa để giọng TTS đọc tự nhiên
+    s = s
+      .replace(/\bJêsu\b/gi, 'Giê-su')
+      .replace(/\bJêrusalem\b/gi, 'Giê-ru-sa-lem')
+      .replace(/\bJacobê\b/gi, 'Gia-cô-bê')
+      .replace(/\bJoanne\b/gi, 'Giô-an-nê')
+      .replace(/\bJuong\b/gi, 'Du-ông')
+      .replace(/\bKirixitô\b/gi, 'Ki-ri-xi-tô')
+      .replace(/\bKhirixitô\b/gi, 'Ki-ri-xi-tô')
+      .replace(/\bÊvan\b/gi, 'Ê-van')
+      .replace(/\bRoma\b/gi, 'Rô-ma')
+      .replace(/\bMissa\b/gi, 'Mi-xa')
+      .replace(/\bAmen\b/g, 'A-men');
+    return s;
+  }
+
+  function extractElSpeechText(el) {
+    if (!el) return '';
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll('sup.ayat, .bd-read-from, .bd-src-tag').forEach((n) => n.remove());
+    return cleanTtsText(clone.textContent || '');
+  }
+
+  function splitSpeechSentences(text, maxLen) {
+    const cap = maxLen || 170;
+    const cleaned = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!cleaned) return [];
+    const rawParts = cleaned.split(/(?<=[.!?;:])\s+/);
+    const out = [];
+    rawParts.forEach((part) => {
+      let p = part.trim();
+      if (!p) return;
+      while (p.length > cap) {
+        let cut = p.lastIndexOf(',', cap);
+        if (cut < 45) cut = p.lastIndexOf(' ', cap);
+        if (cut < 25) cut = cap;
+        out.push(p.slice(0, cut + 1).trim());
+        p = p.slice(cut + 1).trim();
+      }
+      if (p) out.push(p);
+    });
+    return out;
+  }
+
+  function buildRomaSpeechBlocks(viewer) {
+    const blocks = [];
+    const pushBlock = (label, rawText, el) => {
+      const t = String(rawText || '').replace(/\s+/g, ' ').trim();
+      if (!t) return;
+      const chunks = splitSpeechSentences(t, 175);
+      if (chunks.length) blocks.push({ label, chunks, el: el || null });
+    };
+
+    const cards = Array.from(viewer.querySelectorAll('.bd-day-card'));
+    if (!cards.length) return blocks;
+
+    cards.forEach((card) => {
+      const dayTitleEl = card.querySelector('.bd-day-title');
+      if (dayTitleEl) {
+        pushBlock('Ngày lễ', cleanTtsText(dayTitleEl.textContent) + '.', dayTitleEl);
+      }
+
+      const hourSections = Array.from(card.querySelectorAll('.bd-hour')).filter((sec) => !sec.hidden);
+      const containers = hourSections.length ? hourSections : [card];
+
+      containers.forEach((sec) => {
+        let hourName = '';
+        const headEl = sec.classList.contains('bd-hour') ? sec.querySelector('.bd-hour-head') : null;
+        if (headEl) {
+          hourName = cleanTtsText(headEl.textContent);
+          pushBlock(hourName, hourName + '.', headEl);
+        }
+        const isMissa = /mi-xa|missa/i.test(hourName);
+
+        // Thu thập tuần tự mọi phần tử nội dung (tự động đi qua .bd-xref-body, bỏ qua .bd-xref-head)
+        const nodes = [];
+        const walk = (root) => {
+          Array.from(root.children).forEach((ch) => {
+            if (ch.hidden) return;
+            if (ch.classList.contains('bd-hour-head') || ch.classList.contains('bd-jumpbar') ||
+                ch.classList.contains('bd-day-title') || ch.classList.contains('bd-day-meta') ||
+                ch.classList.contains('bd-day-tag') || ch.classList.contains('bd-xref-head')) {
+              return;
+            }
+            if (ch.classList.contains('bd-xref-box')) {
+              const body = ch.querySelector('.bd-xref-body');
+              if (body) walk(body);
+              return;
+            }
+            if (ch.classList.contains('bd-nocturn') || ch.classList.contains('bd-subhead') || ch.classList.contains('bd-reading')) {
+              nodes.push(ch);
+              return;
+            }
+            walk(ch);
+          });
+        };
+        walk(sec);
+
+        // Gom các khối .bd-reading nối tiếp không có tiêu đề (h === '', VD phần giảng nối tiếp Evang Bài đọc VII)
+        const units = [];
+        nodes.forEach((node) => {
+          if (node.classList.contains('bd-nocturn') || node.classList.contains('bd-subhead')) {
+            units.push({ type: 'marker', el: node, text: cleanTtsText(node.textContent) });
+            return;
+          }
+          const rHeadEl = node.querySelector('.bd-read-head');
+          const rHead = rHeadEl ? cleanTtsText(rHeadEl.textContent) : '';
+          if (!rHead && units.length && units[units.length - 1].type === 'reading') {
+            units[units.length - 1].els.push(node);
+          } else {
+            units.push({ type: 'reading', head: rHead, els: [node] });
+          }
+        });
+
+        units.forEach((u) => {
+          if (u.type === 'marker') {
+            pushBlock((hourName ? hourName + ' · ' : '') + u.text, u.text + '.', u.el);
+            return;
+          }
+          const headLower = (u.head || '').toLowerCase();
+          const parts = [];
+          let hasIntroSpeech = false;
+
+          u.els.forEach((el, idx) => {
+            const hEl = idx === 0 ? el.querySelector('.bd-read-head') : null;
+            const iEl = el.querySelector('.bd-read-intro');
+            const i2Els = Array.from(el.querySelectorAll('.bd-read-intro'));
+            const citEl = el.querySelector('.bd-read-cit');
+            const paraEls = Array.from(el.querySelectorAll('p.bd-para'));
+
+            const isOratio = headLower.includes('lời nguyện') || headLower.includes('alia oratio') || headLower === 'kính nhớ';
+
+            if (isOratio) {
+              paraEls.forEach((p, pIdx) => {
+                const pt = extractElSpeechText(p);
+                if (!pt) return;
+                if (idx === 0 && pIdx === 0) {
+                  if (headLower === 'kính nhớ') {
+                    parts.push('Kính nhớ ' + pt.replace(/[. ]+$/, '') + '. Chúng ta hãy cầu nguyện.');
+                    return;
+                  }
+                  parts.push('Chúng ta hãy cầu nguyện.');
+                }
+                parts.push(pt);
+              });
+              if (idx === 0 && !paraEls.length) parts.push('Chúng ta hãy cầu nguyện.');
+              return;
+            }
+
+            if (hEl && u.head) parts.push(u.head + '.');
+            i2Els.forEach((ie) => {
+              const it = cleanTtsText(ie.textContent);
+              if (it) {
+                parts.push(it);
+                hasIntroSpeech = true;
+              }
+            });
+            // Đọc cit nếu là tiêu đề bài giảng (không phải dạng số chương câu như "Roma 2, 1-4.")
+            if (citEl) {
+              const ct = cleanTtsText(citEl.textContent);
+              if (ct && !/\d+\s*,\s*\d+/.test(ct)) {
+                parts.push(ct + '.');
+              }
+            }
+            paraEls.forEach((p) => {
+              const pt = extractElSpeechText(p);
+              if (pt) parts.push(pt);
+            });
+          });
+
+          const rawBody = parts.join(' ').replace(/\s+/g, ' ').trim();
+          if (!rawBody) return;
+
+          const lbl = [hourName, u.head || (hasIntroSpeech ? 'Bài đọc' : '')].filter(Boolean).join(' · ');
+
+          // Phân biệt Lời nguyện cuối vs Phúc âm vs Bài thư / Bài đọc Missa vs Bài đọc Giờ Kinh
+          if (headLower.includes('lời nguyện') || headLower.includes('alia oratio') || headLower === 'kính nhớ') {
+            const endedWithAmen = /\ba-men[.!]?\s*$/i.test(rawBody);
+            const fullOratio = endedWithAmen ? rawBody : (rawBody + ' A-men.');
+            pushBlock(lbl, fullOratio, u.els[0]);
+          } else {
+            const isGospel = isMissa && (headLower.includes('phúc âm') || headLower.includes('chịu nạn'));
+            const isEpistleOrMissaLesson = isMissa && !isGospel && (
+              headLower.includes('bài thư') || headLower.includes('bài đọc') || headLower.includes('bài tiên tri')
+            );
+
+            let closing;
+            if (isGospel) {
+              closing = 'Lạy Đức Chúa Ki-ri-xi-tô, ngợi khen Chúa.';
+            } else if (isEpistleOrMissaLesson) {
+              closing = 'Cám đội ơn Chúa.';
+            } else {
+              closing = 'Song phần Người, Lạy Chúa, xin thương xót chúng tôi cùng. Cám đội ơn Chúa.';
+            }
+
+            pushBlock(lbl, rawBody + ' ' + closing + ' ' + ROMA_THREE_PRAYERS, u.els[0]);
+          }
+        });
+      });
+    });
+
+    return blocks;
+  }
+
+  const ttsState = {
+    blocks: [],
+    blockIdx: 0,
+    chunkIdx: 0,
+    playing: false,
+    paused: false,
+    runId: 0,
+    consecErrs: 0,
+    consecFastEnds: 0,
+    triedDefaultVoice: false,
+    activeEl: null,
+    activeUtterance: null,
+  };
+
+  function clearTtsHighlight() {
+    if (ttsState.activeEl) {
+      ttsState.activeEl.classList.remove('bd-tts-speaking');
+      ttsState.activeEl = null;
+    }
+  }
+
+  function highlightTtsEl(el) {
+    if (ttsState.activeEl === el) return;
+    clearTtsHighlight();
+    if (el) {
+      el.classList.add('bd-tts-speaking');
+      ttsState.activeEl = el;
+      const rect = el.getBoundingClientRect();
+      if (rect.top < 70 || rect.bottom > window.innerHeight - 60) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+  }
+
+  function updateTtsUi() {
+    if (RITE !== 'roma') return;
+    const playBtn = $('bd-tts-play');
+    const bar = $('bd-tts-bar');
+    const pauseBtn = $('bd-tts-pause');
+    const status = $('bd-tts-status');
+    const prevBtn = $('bd-tts-prev');
+    const nextBtn = $('bd-tts-next');
+    if (!playBtn || !bar) return;
+
+    if (!ttsState.playing) {
+      playBtn.classList.remove('active');
+      playBtn.textContent = 'Đọc toàn bộ';
+      bar.hidden = true;
+      return;
+    }
+    playBtn.classList.add('active');
+    playBtn.textContent = ttsState.paused ? 'Tiếp tục đọc' : 'Đang đọc…';
+    bar.hidden = false;
+    if (pauseBtn) pauseBtn.textContent = ttsState.paused ? 'Tiếp tục' : 'Tạm dừng';
+    if (prevBtn) prevBtn.disabled = ttsState.blockIdx <= 0;
+    if (nextBtn) nextBtn.disabled = ttsState.blockIdx >= ttsState.blocks.length - 1;
+    const blk = ttsState.blocks[ttsState.blockIdx];
+    if (status) {
+      status.textContent = blk
+        ? ('Đang đọc (' + (ttsState.blockIdx + 1) + '/' + ttsState.blocks.length + '): ' + blk.label)
+        : '';
+    }
+  }
+
+  function stopTts() {
+    ttsState.runId++;
+    ttsState.playing = false;
+    ttsState.paused = false;
+    ttsState.activeUtterance = null;
+    if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+    }
+    clearTtsHighlight();
+    updateTtsUi();
+  }
+
+  function pickViVoice() {
+    if (!('speechSynthesis' in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    const sel = $('bd-tts-voice');
+    if (sel && sel.value) {
+      const match = voices.find((v) => v.voiceURI === sel.value || v.name === sel.value);
+      if (match) return match;
+    }
+    return voices.find((v) => /^vi\b/i.test(v.lang)) || voices.find((v) => /viet/i.test(v.name)) || null;
+  }
+
+  function populateTtsVoices() {
+    if (RITE !== 'roma' || !('speechSynthesis' in window)) return;
+    const sel = $('bd-tts-voice');
+    if (!sel) return;
+    const voices = (window.speechSynthesis.getVoices() || []).filter((v) => /^vi\b/i.test(v.lang) || /viet/i.test(v.name));
+    if (voices.length <= 1) {
+      sel.hidden = true;
+      return;
+    }
+    const prev = sel.value;
+    sel.innerHTML = '';
+    voices.forEach((v) => {
+      const opt = document.createElement('option');
+      opt.value = v.voiceURI || v.name;
+      opt.textContent = v.name.replace(/^Microsoft\s+/, '').replace(/\s*-\s*Vietnamese.*/i, '');
+      sel.appendChild(opt);
+    });
+    if (prev && voices.some((v) => (v.voiceURI || v.name) === prev)) sel.value = prev;
+    sel.hidden = false;
+  }
+
+  function haltTtsWithNotice(msg) {
+    ttsState.paused = true;
+    ttsState.activeUtterance = null;
+    try { window.speechSynthesis.cancel(); } catch (_) {}
+    if (ttsState.blocks.length) {
+      ttsState.blockIdx = 0;
+      ttsState.chunkIdx = 0;
+      highlightTtsEl(ttsState.blocks[0].el);
+    }
+    updateTtsUi();
+    const st = $('bd-tts-status');
+    if (st) st.textContent = msg;
+  }
+
+  function speakCurrentChunk(myRunId) {
+    if (!ttsState.playing || myRunId !== ttsState.runId) return;
+    const blk = ttsState.blocks[ttsState.blockIdx];
+    if (!blk) {
+      stopTts();
+      return;
+    }
+    highlightTtsEl(blk.el);
+    updateTtsUi();
+
+    const text = blk.chunks[ttsState.chunkIdx];
+    if (!text) {
+      ttsState.blockIdx++;
+      ttsState.chunkIdx = 0;
+      speakCurrentChunk(myRunId);
+      return;
+    }
+
+    const utt = new SpeechSynthesisUtterance(text);
+    const v = ttsState.triedDefaultVoice ? null : pickViVoice();
+    if (v) utt.voice = v;
+    utt.lang = (v && v.lang) || 'vi-VN';
+    const rateEl = $('bd-tts-rate');
+    utt.rate = rateEl ? parseFloat(rateEl.value) || 1.0 : 1.0;
+    const startedAt = (window.performance ? performance.now() : Date.now());
+
+    utt.onend = () => {
+      if (myRunId !== ttsState.runId || !ttsState.playing) return;
+      const elapsed = (window.performance ? performance.now() : Date.now()) - startedAt;
+      ttsState.consecErrs = 0;
+      if (text.length >= 10 && elapsed < 65) {
+        ttsState.consecFastEnds = (ttsState.consecFastEnds || 0) + 1;
+        if (v && !ttsState.triedDefaultVoice) {
+          ttsState.triedDefaultVoice = true;
+          speakCurrentChunk(myRunId);
+          return;
+        }
+        if (ttsState.consecFastEnds >= 2) {
+          haltTtsWithNotice('Trình duyệt hiện chưa có giọng đọc hoạt động. Hãy mở trên Microsoft Edge hoặc Chrome có bật giọng Tiếng Việt.');
+          return;
+        }
+      } else {
+        ttsState.consecFastEnds = 0;
+      }
+      ttsState.chunkIdx++;
+      if (ttsState.chunkIdx >= blk.chunks.length) {
+        ttsState.blockIdx++;
+        ttsState.chunkIdx = 0;
+      }
+      speakCurrentChunk(myRunId);
+    };
+    utt.onerror = (ev) => {
+      if (myRunId !== ttsState.runId || !ttsState.playing) return;
+      const errCode = ev && ev.error ? ev.error : '';
+      if (errCode === 'canceled' || errCode === 'interrupted' || ttsState.paused) return;
+      ttsState.consecErrs = (ttsState.consecErrs || 0) + 1;
+      if (v && !ttsState.triedDefaultVoice) {
+        ttsState.triedDefaultVoice = true;
+        speakCurrentChunk(myRunId);
+        return;
+      }
+      if (ttsState.consecErrs >= 2) {
+        haltTtsWithNotice(
+          'Trình duyệt chưa phát được giọng đọc tự động' +
+          (errCode ? ' (' + errCode + ')' : '') +
+          '. Hãy thử mở trên Microsoft Edge / Chrome có bật giọng Tiếng Việt.'
+        );
+        return;
+      }
+      ttsState.chunkIdx++;
+      if (ttsState.chunkIdx >= blk.chunks.length) {
+        ttsState.blockIdx++;
+        ttsState.chunkIdx = 0;
+      }
+      speakCurrentChunk(myRunId);
+    };
+
+    ttsState.activeUtterance = utt;
+    window.speechSynthesis.speak(utt);
+  }
+
+  function startRomaTts(fromBlockIdx) {
+    if (!('speechSynthesis' in window)) {
+      alert('Trình duyệt của bạn chưa hỗ trợ đọc văn bản tự động (Web Speech API).');
+      return;
+    }
+    const viewer = $('bd-viewer');
+    const blocks = buildRomaSpeechBlocks(viewer);
+    if (!blocks.length) return;
+    stopTts();
+    ttsState.blocks = blocks;
+    ttsState.blockIdx = Math.max(0, Math.min(fromBlockIdx || 0, blocks.length - 1));
+    ttsState.chunkIdx = 0;
+    ttsState.consecErrs = 0;
+    ttsState.consecFastEnds = 0;
+    ttsState.triedDefaultVoice = false;
+    ttsState.playing = true;
+    ttsState.paused = false;
+    const myRunId = ++ttsState.runId;
+    speakCurrentChunk(myRunId);
+  }
+
+  function initRomaTts() {
+    if (RITE !== 'roma') return;
+    const playBtn = $('bd-tts-play');
+    if (!playBtn) return;
+
+    populateTtsVoices();
+    if ('speechSynthesis' in window && typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
+      window.speechSynthesis.onvoiceschanged = populateTtsVoices;
+    }
+
+    playBtn.addEventListener('click', () => {
+      if (!ttsState.playing) {
+        startRomaTts(0);
+      } else if (ttsState.paused) {
+        ttsState.paused = false;
+        window.speechSynthesis.resume();
+        updateTtsUi();
+      } else {
+        ttsState.paused = true;
+        window.speechSynthesis.pause();
+        updateTtsUi();
+      }
+    });
+
+    $('bd-tts-pause').addEventListener('click', () => {
+      if (!ttsState.playing) return;
+      if (ttsState.paused) {
+        ttsState.paused = false;
+        window.speechSynthesis.resume();
+      } else {
+        ttsState.paused = true;
+        window.speechSynthesis.pause();
+      }
+      updateTtsUi();
+    });
+
+    $('bd-tts-prev').addEventListener('click', () => {
+      if (!ttsState.playing || ttsState.blockIdx <= 0) return;
+      const target = ttsState.blockIdx - 1;
+      ttsState.runId++;
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+      ttsState.paused = false;
+      ttsState.blockIdx = target;
+      ttsState.chunkIdx = 0;
+      speakCurrentChunk(ttsState.runId);
+    });
+
+    $('bd-tts-next').addEventListener('click', () => {
+      if (!ttsState.playing || ttsState.blockIdx >= ttsState.blocks.length - 1) return;
+      const target = ttsState.blockIdx + 1;
+      ttsState.runId++;
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+      ttsState.paused = false;
+      ttsState.blockIdx = target;
+      ttsState.chunkIdx = 0;
+      speakCurrentChunk(ttsState.runId);
+    });
+
+    $('bd-tts-stop').addEventListener('click', stopTts);
+
+    $('bd-tts-rate').addEventListener('change', () => {
+      if (!ttsState.playing) return;
+      const r = ttsState.blockIdx;
+      const c = ttsState.chunkIdx;
+      ttsState.runId++;
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+      ttsState.paused = false;
+      ttsState.blockIdx = r;
+      ttsState.chunkIdx = c;
+      speakCurrentChunk(ttsState.runId);
+    });
+
+    $('bd-tts-voice').addEventListener('change', () => {
+      if (!ttsState.playing) return;
+      const r = ttsState.blockIdx;
+      const c = ttsState.chunkIdx;
+      ttsState.runId++;
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+      ttsState.paused = false;
+      ttsState.blockIdx = r;
+      ttsState.chunkIdx = c;
+      speakCurrentChunk(ttsState.runId);
+    });
+
+    window.addEventListener('beforeunload', stopTts);
+  }
+
   // ---------------- Điều khiển giao diện ----------------
   async function showSingleDay(dayId, badge, scrollToViewer, fallbackMassDayId, martDayId) {
+    if (RITE === 'roma') stopTts();
     activeDayId = dayId;
     document.querySelectorAll('.bd-day-link').forEach((el) => {
       el.classList.toggle('active', el.dataset.dayId === dayId);
@@ -1911,6 +2458,7 @@
   }
 
   async function renderToday() {
+    if (RITE === 'roma') stopTts();
     const dateInput = $('bd-date-input');
     const date = parseYmd(dateInput.value);
     const pillsBox = $('bd-today-pills');
@@ -2240,6 +2788,7 @@
     const hf = ev.target.closest('[data-hour-filter]');
     if (hf) {
       ev.preventDefault();
+      if (RITE === 'roma') stopTts();
       const target = hf.dataset.hourFilter;
       const bar = hf.closest('.bd-jumpbar');
       const card = hf.closest('.bd-day-card');
@@ -2292,6 +2841,7 @@
     });
 
     $('bd-search-input').addEventListener('input', (e) => renderBrowse(e.target.value));
+    initRomaTts();
 
     if (RITE === 'byz') {
       const gBtn = $('bd-cal-greco');

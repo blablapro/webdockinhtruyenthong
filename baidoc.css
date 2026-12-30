@@ -278,6 +278,44 @@
   margin-top: 6px;
 }
 
+/* Thanh điều khiển Đọc văn bản (bên Rôma) */
+.bd-tts-bar {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background-color: rgba(165, 42, 42, 0.045);
+  border: 1px solid rgba(165, 42, 42, 0.25);
+  border-radius: 6px;
+  text-align: center;
+}
+
+.bd-tts-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+}
+
+.bd-tts-select {
+  font-size: 0.94em;
+  padding: 3px 6px;
+  max-width: 190px;
+}
+
+.bd-tts-status {
+  margin-top: 5px;
+  font-size: 0.95em;
+  font-style: italic;
+  color: #5a2b2b;
+}
+
+.bd-tts-speaking {
+  background-color: rgba(165, 42, 42, 0.045);
+  border-left: 3px solid #A52A2A;
+  padding-left: 10px;
+  border-radius: 0 4px 4px 0;
+}
+
 /* Bộ lọc nhanh các giờ kinh */
 .bd-jumpbar {
   display: flex;
