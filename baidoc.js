@@ -6,6 +6,7 @@
   const BASE = RITE === 'roma' ? 'data/baidoc/roma' : 'data/baidoc/byz';
   const cache = new Map();
   let INDEX = null;
+  let EXPANDED = null;
   let byzCal = 'greco'; // 'greco' | 'russo'
   let activePartId = null;
   let activeDayId = null;
@@ -658,14 +659,23 @@
       }
     }
 
-    // 2. Evang Kinh Sáng Chúa Nhựt (Eothina 1..11)
+    // 2. Evang Kinh Sáng Chúa Nhựt (Eothina 1..11) & Cung Bát Âm (Glas 1..8)
     let eothinaId = null;
+    let glas = null;
     if (wd === 0 && (diff >= 56 || diff < -7)) {
       const wFromAllSaints = diff >= 56
         ? Math.floor((diff - 56) / 7)
         : Math.floor((daysBetween(date, orthodoxPascha(pYear - 1)) - 56) / 7);
       const eoIdx = ((wFromAllSaints % 11) + 11) % 11;
       eothinaId = cal.eothina[eoIdx] || null;
+    }
+    if (wd === 0) {
+      if (diff >= 7) {
+        glas = (((Math.floor(diff / 7) - 1) % 8) + 8) % 8 + 1;
+      } else if (diff < -7) {
+        const prevDiff = daysBetween(date, orthodoxPascha(pYear - 1));
+        glas = (((Math.floor(prevDiff / 7) - 1) % 8) + 8) % 8 + 1;
+      }
     }
 
     // 3. Áp dụng Luật Kết Hợp Typikon (Precedence / Suppression)
@@ -783,6 +793,7 @@
     return {
       pascha,
       diff,
+      glas,
       fixedDate,
       mmdd,
       mode,
@@ -1006,6 +1017,39 @@
       subtitleBits.push('Kính nhớ trong ngày: ' + menDays.map((m) => m.t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, '')).join('; '));
     }
     const commTexts = menDays.map((m) => m.k).filter(Boolean);
+
+    // 6. Phần Mở Rộng (Lời nguyện Troparion & Kontakion · Hạnh Các Thánh Synaxarion · Bài giảng Giáo phụ)
+    if (EXPANDED) {
+      const allScriptureShown = [];
+      hours.forEach((hr) => hr.items.forEach((it) => { if ('x' in it) allScriptureShown.push(it); }));
+
+      // 6a. Lời nguyện (Troparion / Apolytikion & Kontakion)
+      const hymnHourItems = collectByzPlanHymns(plan);
+      if (hymnHourItems.length) {
+        hours.unshift({ title: 'Lời nguyện (Troparion & Kontakion)', items: hymnHourItems });
+      }
+
+      // 6b. Hạnh Các Thánh (Synaxarion cố định + di động)
+      const synHourItems = collectByzPlanSynaxarion(plan);
+      if (synHourItems.length) {
+        const insertIdx = hymnHourItems.length ? 1 : 0;
+        hours.splice(insertIdx, 0, { title: 'Hạnh Các Thánh (Synaxarion)', items: synHourItems });
+      }
+
+      // 6c. Bài giảng Giáo phụ theo các bài đọc hôm nay
+      const homHourItems = collectByzPlanHomilies(plan, allScriptureShown, [
+        ...triDays,
+        pentDay,
+        spDay,
+        eoDay,
+        apDay,
+        evDay,
+        ...(plan._resolvedIncludeMenaion || plan.keepMenaionUevAndVespers ? menDays : []),
+      ]);
+      if (homHourItems.length) {
+        hours.push({ title: 'Bài giảng Giáo phụ', items: homHourItems });
+      }
+    }
 
     return {
       title: titleParts.join(' — ') || 'Bài đọc Phụng vụ Đông Phương',
@@ -1404,23 +1448,255 @@
     return jumpHtml + bodyHtml;
   }
 
+  function normByzCit(s) {
+    return String(s || '')
+      .trim()
+      .replace(/^Pericope\s+\d+\s*\((.+)\)\.?\s*$/, '$1')
+      .replace(/--|—/g, '–')
+      .replace(/\s+/g, ' ')
+      .replace(/[. ]+$/, '')
+      .toLowerCase();
+  }
+
+  function formatExpandedParas(txt, withDropcap) {
+    const paras = String(txt || '').split(/\n+/).map((p) => p.trim()).filter(Boolean);
+    if (!paras.length) return '';
+    return paras.map((p, idx) => {
+      if (withDropcap && idx === 0) {
+        const m = /^([“"«'(]?[A-ZÀ-ỸĂÂĐÊÔƠƯ])([\s\S]*)$/.exec(p);
+        if (m) {
+          const ch = m[1];
+          if (ch.length === 1) {
+            return '<span class="dropcap">' + esc(ch) + '</span>' + esc(m[2]);
+          }
+          return esc(ch[0]) + '<span class="dropcap">' + esc(ch.slice(1)) + '</span>' + esc(m[2]);
+        }
+      }
+      return esc(p);
+    }).join('\n');
+  }
+
+  function pushHymnSlot(dhKey, labelTag, seenHids, tropOut, kondOut) {
+    if (!EXPANDED || !EXPANDED.dh || !dhKey) return;
+    const slot = EXPANDED.dh[dhKey];
+    if (!slot) return;
+    const pushList = (ids, out) => {
+      (ids || []).forEach((hid) => {
+        if (seenHids.has(hid)) return;
+        const h = EXPANDED.h && EXPANDED.h[hid];
+        if (!h || !h.x) return;
+        seenHids.add(hid);
+        out.push({
+          h: h.h,
+          x: formatExpandedParas(h.x, false),
+          _srcLabel: labelTag || '',
+        });
+      });
+    };
+    pushList(slot.troparia || slot.t, tropOut);
+    pushList(slot.kontakia || slot.k, kondOut);
+  }
+
+  function collectByzPlanHymns(plan) {
+    if (!EXPANDED) return [];
+    const seen = new Set();
+    const trops = [];
+    const konds = [];
+    // 1. Lễ Chúa Phục Sinh / Triodion / Pentecostarion
+    if (plan.diff >= -70 && plan.diff <= -1) {
+      pushHymnSlot('dbp:' + plan.diff, 'Theo mùa', seen, trops, konds);
+    } else if (plan.diff >= 0 && plan.diff <= 56) {
+      pushHymnSlot('dap:' + plan.diff, 'Theo mùa', seen, trops, konds);
+    }
+    // 2. Cung Phục Sinh Chúa Nhựt (Octoechos Tone)
+    if (plan.wd === 0 && plan.glas && !plan.isLordGreatFeast) {
+      pushHymnSlot('sun_glas:' + plan.glas, 'Cung ' + plan.glas + ' Phục Sinh', seen, trops, konds);
+    }
+    // 3. Lễ Thánh / Menaion trong ngày (trừ Tuần Thánh & Tuần Bát nhật Phục Sinh trừ Đại Lễ)
+    if (!(plan.isHolyWeekWeekday || (plan.diff >= 0 && plan.diff <= 6))) {
+      const mLabel = 'Ngày ' + plan.fixedDate.getDate() + '/' + (plan.fixedDate.getMonth() + 1);
+      pushHymnSlot('jul:' + plan.mmdd, mLabel, seen, trops, konds);
+    }
+    return [...trops, ...konds];
+  }
+
+  function collectByzPlanSynaxarion(plan) {
+    if (!EXPANDED) return [];
+    const out = [];
+    const seenTitles = new Set();
+    // 1. Synaxarion di động (Triodion / Pentecostarion)
+    const movIds = [...(plan.triodionIds || [])];
+    if (plan.pentId) movIds.push(plan.pentId);
+    movIds.forEach((did) => {
+      const syn = EXPANDED.sm && EXPANDED.sm[did];
+      if (syn && syn.x && !seenTitles.has(syn.h)) {
+        seenTitles.add(syn.h);
+        out.push({ h: syn.h, x: formatExpandedParas(syn.x, true), _srcLabel: 'Theo mùa' });
+      }
+    });
+    // 2. Synaxarion cố định theo ngày lịch Các Thánh
+    const fs = EXPANDED.sf && EXPANDED.sf[plan.mmdd];
+    if (fs && fs.x && !seenTitles.has(fs.h)) {
+      const fLabel = 'Ngày ' + plan.fixedDate.getDate() + '/' + (plan.fixedDate.getMonth() + 1);
+      out.push({ h: fs.h, x: formatExpandedParas(fs.x, true), _srcLabel: fLabel });
+    }
+    return out;
+  }
+
+  function collectByzPlanHomilies(plan, shownReadings, activeDays) {
+    if (!EXPANDED || !EXPANDED.m) return [];
+    const out = [];
+    const seen = new Set();
+    const addHom = (hid, citLabel, srcTag) => {
+      if (!hid || seen.has(hid)) return;
+      const hm = EXPANDED.m[hid];
+      if (!hm || !hm.x) return;
+      seen.add(hid);
+      out.push({
+        h: hm.h,
+        c: citLabel || '',
+        x: formatExpandedParas(hm.x, true),
+        _srcLabel: srcTag || '',
+      });
+    };
+
+    // Nếu là Chúa Nhựt Phục Sinh: đặt Bài giảng Khai tâm của Thánh Juong Kim Khẩu lên đầu
+    if (plan.diff === 0) {
+      addHom('hom_pascha_zlatoust', 'Đêm Phục Sinh', 'Đại Lễ Phục Sinh');
+    }
+
+    // Gắn bài giảng theo từng bài đọc Kinh Thánh đang hiển thị hôm nay
+    (shownReadings || []).forEach((it) => {
+      const nc = normByzCit(it.c);
+      const hid = EXPANDED.cm && EXPANDED.cm[nc];
+      if (hid) addHom(hid, it.c, it._srcLabel || '');
+    });
+
+    // Bổ sung nếu một thành phần ngày (VD lễ đặc biệt) có homily chưa ghép qua citation
+    (activeDays || []).filter(Boolean).forEach((d) => {
+      const lst = EXPANDED.dm && EXPANDED.dm[d.id];
+      (lst || []).forEach((entry) => addHom(entry.id, entry.c, ''));
+    });
+
+    return out;
+  }
+
+  function buildByzSingleExpandedSections(day) {
+    if (!EXPANDED) return [];
+    const did = day.id || '';
+    const secs = [];
+
+    // 1. Lời nguyện (nếu tra cứu từ Mục lục)
+    const seenH = new Set();
+    const trops = [];
+    const konds = [];
+    let dhKey = null;
+    if (/^m(\d\d)_d(\d\d)_/.test(did)) {
+      const m = /^m(\d\d)_d(\d\d)_/.exec(did);
+      if (m[2] !== '00') dhKey = 'jul:' + m[1] + '-' + m[2];
+    } else if (did === 'p2_001') {
+      dhKey = 'dap:0';
+    } else if (INDEX && INDEX.cal) {
+      for (const [off, ids] of Object.entries(INDEX.cal.triodion || {})) {
+        if ((ids || []).includes(did)) { dhKey = 'dbp:' + off; break; }
+      }
+      if (!dhKey) {
+        const pi = (INDEX.cal.pentecostarion || []).indexOf(did);
+        if (pi >= 0) dhKey = 'dap:' + pi;
+      }
+    }
+    if (!dhKey && /^com_COM_/.test(did)) {
+      const comSuffix = did.replace(/^com_/, '');
+      const comMap = {
+        COM_CROSS: 'commune_hrsv', COM_THEOTOKOS: 'commune_hrB', COM_ANGELS: 'commune_hran',
+        COM_FORERUNNER: 'commune_hrIn', COM_APOSTLES: 'commune_hrap', COM_HIERARCHS: 'commune_hrsN',
+        COM_MARTYRS: 'commune_hrvs', COM_VENERABLE: 'commune_hrGd',
+      };
+      if (comMap[comSuffix]) dhKey = 'id:' + comMap[comSuffix];
+    }
+    if (!dhKey && did === 'p7_005') dhKey = 'id:votiva_saturday_requiem';
+    if (dhKey) pushHymnSlot(dhKey, '', seenH, trops, konds);
+    const allHymns = [...trops, ...konds];
+    if (allHymns.length) secs.push({ title: 'Lời nguyện (Troparion & Kontakion)', items: allHymns });
+
+    // 2. Hạnh Các Thánh (Synaxarion)
+    const synItems = [];
+    if (EXPANDED.sm && EXPANDED.sm[did]) {
+      const sm = EXPANDED.sm[did];
+      synItems.push({ h: sm.h, x: formatExpandedParas(sm.x, true) });
+    }
+    if (/^m(\d\d)_d(\d\d)_/.test(did)) {
+      const m = /^m(\d\d)_d(\d\d)_/.exec(did);
+      const fs = m[2] !== '00' && EXPANDED.sf && EXPANDED.sf[m[1] + '-' + m[2]];
+      if (fs && fs.x) synItems.push({ h: fs.h, x: formatExpandedParas(fs.x, true) });
+    }
+    if (synItems.length) secs.push({ title: 'Hạnh Các Thánh (Synaxarion)', items: synItems });
+
+    // 3. Bài giảng Giáo phụ
+    const homItems = [];
+    const seenHom = new Set();
+    const pushSingleHom = (hid, c) => {
+      if (!hid || seenHom.has(hid)) return;
+      const hm = EXPANDED.m && EXPANDED.m[hid];
+      if (!hm || !hm.x) return;
+      seenHom.add(hid);
+      homItems.push({ h: hm.h, c: c || '', x: formatExpandedParas(hm.x, true) });
+    };
+    ((EXPANDED.dm && EXPANDED.dm[did]) || []).forEach((e) => pushSingleHom(e.id, e.c));
+    (day.it || []).forEach((it) => {
+      if ('x' in it && it.c && EXPANDED.cm) {
+        const hid = EXPANDED.cm[normByzCit(it.c)];
+        if (hid) pushSingleHom(hid, it.c);
+      }
+    });
+    if (homItems.length) secs.push({ title: 'Bài giảng Giáo phụ', items: homItems });
+
+    return secs;
+  }
+
   function renderByzDayBody(day) {
-    let html = '';
+    let scripHtml = '';
     if (day.k) {
-      html += '<div class="bd-commem">' + day.k + '</div>';
+      scripHtml += '<div class="bd-commem">' + day.k + '</div>';
     }
     (day.it || []).forEach((it) => {
       if ('x' in it) {
-        html += renderReadingHtml(it);
+        scripHtml += renderReadingHtml(it);
       } else if (it.com) {
-        html += renderXrefBox('Bài đọc', it.com.t, it.com.l, '', '');
+        scripHtml += renderXrefBox('Bài đọc', it.com.t, it.com.l, '', '');
       } else if (it.ref) {
-        html += renderXrefBox(it.ref.h, it.ref.c, it.ref.l, it.ref.l, it.ref.h);
+        scripHtml += renderXrefBox(it.ref.h, it.ref.c, it.ref.l, it.ref.l, it.ref.h);
       } else if (it.n) {
-        html += '<p class="bd-note">' + esc(it.n) + '</p>';
+        scripHtml += '<p class="bd-note">' + esc(it.n) + '</p>';
       }
     });
-    return html;
+
+    const expSecs = buildByzSingleExpandedSections(day);
+    if (!expSecs.length) return scripHtml;
+
+    const secs = [];
+    expSecs.filter((s) => s.title.startsWith('Lời nguyện') || s.title.startsWith('Hạnh Các Thánh')).forEach((s) => secs.push(s));
+    if (scripHtml) secs.push({ title: 'Các Bài đọc Kinh Thánh', rawHtml: scripHtml });
+    expSecs.filter((s) => s.title.startsWith('Bài giảng')).forEach((s) => secs.push(s));
+
+    let jumpHtml = '<div class="bd-jumpbar">';
+    jumpHtml += '<button type="button" class="bd-btn bd-btn-sm active" data-hour-filter="all">Tất cả (' + secs.length + ')</button>';
+    secs.forEach((sec, idx) => {
+      const hid = 'byz-s-' + day.id + '-' + idx;
+      jumpHtml += '<button type="button" class="bd-btn bd-btn-sm" data-hour-filter="' + esc(hid) + '">' + esc(sec.title) + '</button>';
+    });
+    jumpHtml += '</div>';
+
+    let bodyHtml = '';
+    secs.forEach((sec, idx) => {
+      const hid = 'byz-s-' + day.id + '-' + idx;
+      bodyHtml += '<section class="bd-hour" id="' + esc(hid) + '">';
+      bodyHtml += '<div class="bd-hour-head">' + esc(sec.title) + '</div>';
+      if (sec.rawHtml) bodyHtml += sec.rawHtml;
+      else (sec.items || []).forEach((it) => { bodyHtml += renderReadingHtml(it); });
+      bodyHtml += '</section>';
+    });
+    return jumpHtml + bodyHtml;
   }
 
   function renderDayCard(day, badge, fallbackMassDayId, martDayId) {
@@ -1962,7 +2238,12 @@
     }
 
     try {
-      INDEX = await fetchJson('index.json');
+      const [idxData, expData] = await Promise.all([
+        fetchJson('index.json'),
+        RITE === 'byz' ? fetchJson('expanded.json').catch(() => null) : Promise.resolve(null),
+      ]);
+      INDEX = idxData;
+      EXPANDED = expData;
       INDEX.parts.forEach((p) =>
         p.groups.forEach((g) =>
           g.days.forEach((d) => {
