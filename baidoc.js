@@ -1884,7 +1884,80 @@
     }));
   }
 
-  // ---------------- Trình đọc văn bản (TTS — bên Rôma) ----------------
+  const AUDIO_BASE_DEFAULT = 'https://blablapro.github.io/webdockinhtruyenthong-audio/';
+  const AUDIO_PARAM = new URLSearchParams(window.location.search).get('audioBase');
+  const AUDIO_BASE = (AUDIO_PARAM && (/^https:\/\/blablapro\.github\.io\/|^http:\/\/127\.0\.0\.1:\d+\//.test(AUDIO_PARAM)))
+    ? (AUDIO_PARAM.endsWith('/') ? AUDIO_PARAM : AUDIO_PARAM + '/')
+    : AUDIO_BASE_DEFAULT;
+  let AUDIO_MANIFEST = null;
+
+  // SHA-256 đồng bộ thuần JS (giống hệt hashlib.sha256[:12] trong Python, chạy cả HTTP lẫn HTTPS/iOS)
+  const SHA256_K = [
+    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
+  ];
+  function sha256Hex12(str) {
+    const bytes = new TextEncoder().encode(String(str || ''));
+    const bitLen = bytes.length * 8;
+    const padLen = ((bytes.length + 8) >> 6) * 64 + 64;
+    const buf = new Uint8Array(padLen);
+    buf.set(bytes);
+    buf[bytes.length] = 0x80;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(padLen - 8, Math.floor(bitLen / 0x100000000), false);
+    dv.setUint32(padLen - 4, bitLen >>> 0, false);
+    const H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    const W = new Uint32Array(64);
+    for (let off = 0; off < padLen; off += 64) {
+      for (let i = 0; i < 16; i++) W[i] = dv.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const x = W[i - 2], y = W[i - 15];
+        const s1 = ((x >>> 17) | (x << 15)) ^ ((x >>> 19) | (x << 13)) ^ (x >>> 10);
+        const s0 = ((y >>> 7) | (y << 25)) ^ ((y >>> 18) | (y << 14)) ^ (y >>> 3);
+        W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+      }
+      let [a, b, c, d, e, f, g, h] = H;
+      for (let i = 0; i < 64; i++) {
+        const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + SHA256_K[i] + W[i]) >>> 0;
+        const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + t1) >>> 0;
+        d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0;
+      H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0;
+      H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    return ((H[0] >>> 0).toString(16).padStart(8, '0') + (H[1] >>> 0).toString(16).padStart(8, '0')).slice(0, 12);
+  }
+
+  function normTtsHashKey(raw) {
+    return String(raw || '')
+      .normalize('NFC')
+      .replace(/[✠✝*℣℟]/g, ' ')
+      .replace(/—|–/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function extractElRawHashText(el) {
+    if (!el) return '';
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll('sup.ayat, .bd-read-from, .bd-src-tag').forEach((n) => n.remove());
+    return normTtsHashKey(clone.textContent || '');
+  }
+
+  // ---------------- Trình đọc văn bản (TTS + Audio Hoài My — bên Rôma) ----------------
   const ROMA_PRAYER_LAY_CHA =
     'Lạy Cha chúng tôi ở trên trời, chúng tôi nguyện danh Cha cả sáng, nước Cha trị đến, vâng ý Cha dưới đất bằng trên trời vậy. ' +
     'Xin Cha cho chúng tôi rầy hằng ngày dùng đủ; và tha nợ chúng tôi, như chúng tôi cũng tha kẻ có nợ chúng tôi, lại chớ để chúng tôi sa chước cám dỗ, bèn chữa chúng tôi cho khỏi sự dữ. A-men.';
@@ -1961,11 +2034,54 @@
 
   function buildRomaSpeechBlocks(viewer) {
     const blocks = [];
-    const pushBlock = (label, rawText, el) => {
-      const t = String(rawText || '').replace(/\s+/g, ' ').trim();
-      if (!t) return;
-      const chunks = splitSpeechSentences(t, 175);
-      if (chunks.length) blocks.push({ label, chunks, el: el || null });
+    const man = AUDIO_MANIFEST;
+    const mBase = (man && man.base) ? (AUDIO_BASE || man.base) : AUDIO_BASE;
+
+    const pushAudioOrTts = (tracks, kindDir, rawForHash, fallbackTtsText) => {
+      const k = normTtsHashKey(rawForHash);
+      if (man && k) {
+        const h12 = sha256Hex12(k);
+        const dict = kindDir === 'cues' ? man.cues : man.r;
+        if (dict && dict[h12]) {
+          tracks.push({ kind: 'audio', url: mBase + kindDir + '/' + h12 + '.mp3' });
+          return true;
+        }
+      }
+      splitSpeechSentences(fallbackTtsText || cleanTtsText(rawForHash), 175).forEach((s) => {
+        tracks.push({ kind: 'tts', text: s });
+      });
+      return false;
+    };
+
+    const pushCommon = (tracks, cname, fallbackText) => {
+      if (man && man.common && man.common[cname]) {
+        tracks.push({ kind: 'audio', url: mBase + 'common/' + cname + '.mp3' });
+        return;
+      }
+      splitSpeechSentences(fallbackText, 175).forEach((s) => tracks.push({ kind: 'tts', text: s }));
+    };
+
+    const pushCue = (tracks, rawCue) => {
+      const k = normTtsHashKey(rawCue);
+      if (!k) return;
+      if (man && man.cues) {
+        const h1 = sha256Hex12(k);
+        if (man.cues[h1]) {
+          tracks.push({ kind: 'audio', url: mBase + 'cues/' + h1 + '.mp3' });
+          return;
+        }
+        const stripped = normTtsHashKey(k.replace(/\s*\([^)]+\)\s*$/, '').replace(/\s*\(hoặc[^)]+\)/g, ''));
+        const h2 = stripped ? sha256Hex12(stripped) : '';
+        if (h2 && man.cues[h2]) {
+          tracks.push({ kind: 'audio', url: mBase + 'cues/' + h2 + '.mp3' });
+          return;
+        }
+      }
+      splitSpeechSentences(cleanTtsText(rawCue) + '.', 175).forEach((s) => tracks.push({ kind: 'tts', text: s }));
+    };
+
+    const pushBlockTracks = (label, tracks, el) => {
+      if (tracks.length) blocks.push({ label, chunks: tracks, el: el || null });
     };
 
     const cards = Array.from(viewer.querySelectorAll('.bd-day-card'));
@@ -1974,7 +2090,9 @@
     cards.forEach((card) => {
       const dayTitleEl = card.querySelector('.bd-day-title');
       if (dayTitleEl) {
-        pushBlock('Ngày lễ', cleanTtsText(dayTitleEl.textContent) + '.', dayTitleEl);
+        const trk = [];
+        pushCue(trk, dayTitleEl.textContent);
+        pushBlockTracks('Ngày lễ', trk, dayTitleEl);
       }
 
       const hourSections = Array.from(card.querySelectorAll('.bd-hour')).filter((sec) => !sec.hidden);
@@ -1982,14 +2100,17 @@
 
       containers.forEach((sec) => {
         let hourName = '';
+        let rawHourName = '';
         const headEl = sec.classList.contains('bd-hour') ? sec.querySelector('.bd-hour-head') : null;
         if (headEl) {
-          hourName = cleanTtsText(headEl.textContent);
-          pushBlock(hourName, hourName + '.', headEl);
+          rawHourName = headEl.textContent.trim();
+          hourName = cleanTtsText(rawHourName);
+          const trk = [];
+          pushCue(trk, rawHourName);
+          pushBlockTracks(hourName, trk, headEl);
         }
         const isMissa = /mi-xa|missa/i.test(hourName);
 
-        // Thu thập tuần tự mọi phần tử nội dung (tự động đi qua .bd-xref-body, bỏ qua .bd-xref-head)
         const nodes = [];
         const walk = (root) => {
           Array.from(root.children).forEach((ch) => {
@@ -2013,104 +2134,120 @@
         };
         walk(sec);
 
-        // Gom các khối .bd-reading nối tiếp không có tiêu đề (h === '', VD phần giảng nối tiếp Evang Bài đọc VII)
         const units = [];
         nodes.forEach((node) => {
           if (node.classList.contains('bd-nocturn') || node.classList.contains('bd-subhead')) {
-            units.push({ type: 'marker', el: node, text: cleanTtsText(node.textContent) });
+            units.push({ type: 'marker', el: node, rawText: node.textContent.trim(), text: cleanTtsText(node.textContent) });
             return;
           }
           const rHeadEl = node.querySelector('.bd-read-head');
-          const rHead = rHeadEl ? cleanTtsText(rHeadEl.textContent) : '';
+          const rawRHead = rHeadEl ? rHeadEl.textContent.trim() : '';
+          const rHead = rHeadEl ? cleanTtsText(rawRHead) : '';
           if (!rHead && units.length && units[units.length - 1].type === 'reading') {
             units[units.length - 1].els.push(node);
           } else {
-            units.push({ type: 'reading', head: rHead, els: [node] });
+            units.push({ type: 'reading', head: rHead, rawHead: rawRHead, els: [node] });
           }
         });
 
         units.forEach((u) => {
           if (u.type === 'marker') {
-            pushBlock((hourName ? hourName + ' · ' : '') + u.text, u.text + '.', u.el);
+            const trk = [];
+            pushCue(trk, u.rawText);
+            pushBlockTracks((hourName ? hourName + ' · ' : '') + u.text, trk, u.el);
             return;
           }
           const headLower = (u.head || '').toLowerCase();
-          const parts = [];
+          const isOratio = headLower.includes('lời nguyện') || headLower.includes('alia oratio') || headLower === 'kính nhớ';
+          const hashParts = [];
+          const speechParts = [];
+          let commemRawTitle = '';
           let hasIntroSpeech = false;
 
           u.els.forEach((el, idx) => {
-            const hEl = idx === 0 ? el.querySelector('.bd-read-head') : null;
-            const iEl = el.querySelector('.bd-read-intro');
             const i2Els = Array.from(el.querySelectorAll('.bd-read-intro'));
             const citEl = el.querySelector('.bd-read-cit');
             const paraEls = Array.from(el.querySelectorAll('p.bd-para'));
 
-            const isOratio = headLower.includes('lời nguyện') || headLower.includes('alia oratio') || headLower === 'kính nhớ';
-
             if (isOratio) {
               paraEls.forEach((p, pIdx) => {
-                const pt = extractElSpeechText(p);
-                if (!pt) return;
-                if (idx === 0 && pIdx === 0) {
-                  if (headLower === 'kính nhớ') {
-                    parts.push('Kính nhớ ' + pt.replace(/[. ]+$/, '') + '. Chúng ta hãy cầu nguyện.');
-                    return;
-                  }
-                  parts.push('Chúng ta hãy cầu nguyện.');
+                const rawPt = extractElRawHashText(p);
+                const spPt = extractElSpeechText(p);
+                if (!rawPt) return;
+                if (headLower === 'kính nhớ' && idx === 0 && pIdx === 0) {
+                  commemRawTitle = rawPt;
+                  return;
                 }
-                parts.push(pt);
+                hashParts.push(rawPt);
+                speechParts.push(spPt);
               });
-              if (idx === 0 && !paraEls.length) parts.push('Chúng ta hãy cầu nguyện.');
               return;
             }
 
-            if (hEl && u.head) parts.push(u.head + '.');
             i2Els.forEach((ie) => {
-              const it = cleanTtsText(ie.textContent);
-              if (it) {
-                parts.push(it);
+              const rawIt = extractElRawHashText(ie);
+              const spIt = cleanTtsText(ie.textContent);
+              if (rawIt) {
+                hashParts.push(rawIt);
+                speechParts.push(spIt);
                 hasIntroSpeech = true;
               }
             });
-            // Đọc cit nếu là tiêu đề bài giảng (không phải dạng số chương câu như "Roma 2, 1-4.")
             if (citEl) {
-              const ct = cleanTtsText(citEl.textContent);
-              if (ct && !/\d+\s*,\s*\d+/.test(ct)) {
-                parts.push(ct + '.');
+              const rawCt = extractElRawHashText(citEl);
+              const spCt = cleanTtsText(citEl.textContent);
+              if (rawCt && !/\d+\s*,\s*\d+/.test(spCt)) {
+                hashParts.push(rawCt);
+                speechParts.push(spCt + '.');
               }
             }
             paraEls.forEach((p) => {
-              const pt = extractElSpeechText(p);
-              if (pt) parts.push(pt);
+              const rawPt = extractElRawHashText(p);
+              const spPt = extractElSpeechText(p);
+              if (rawPt) {
+                hashParts.push(rawPt);
+                speechParts.push(spPt);
+              }
             });
           });
 
-          const rawBody = parts.join(' ').replace(/\s+/g, ' ').trim();
-          if (!rawBody) return;
+          const rawHash = normTtsHashKey(hashParts.join(' '));
+          const rawSpeech = speechParts.join(' ').replace(/\s+/g, ' ').trim();
+          if (!rawHash && !commemRawTitle) return;
 
           const lbl = [hourName, u.head || (hasIntroSpeech ? 'Bài đọc' : '')].filter(Boolean).join(' · ');
+          const trk = [];
 
-          // Phân biệt Lời nguyện cuối vs Phúc âm vs Bài thư / Bài đọc Missa vs Bài đọc Giờ Kinh
-          if (headLower.includes('lời nguyện') || headLower.includes('alia oratio') || headLower === 'kính nhớ') {
-            const endedWithAmen = /\ba-men[.!]?\s*$/i.test(rawBody);
-            const fullOratio = endedWithAmen ? rawBody : (rawBody + ' A-men.');
-            pushBlock(lbl, fullOratio, u.els[0]);
+          if (isOratio) {
+            if (headLower === 'kính nhớ') {
+              pushCommon(trk, 'kinh_nho', 'Kính nhớ.');
+              if (commemRawTitle) pushCue(trk, commemRawTitle.replace(/[. ]+$/, ''));
+            }
+            pushCommon(trk, 'chung_ta_cau_nguyen', 'Chúng ta hãy cầu nguyện.');
+            if (rawHash) {
+              pushAudioOrTts(trk, 'r', rawHash, rawSpeech);
+            }
+            if (!/\ba-?men[.!]?\s*$/i.test(rawHash)) {
+              pushCommon(trk, 'amen', 'A-men.');
+            }
+            pushBlockTracks(lbl, trk, u.els[0]);
           } else {
+            if (u.rawHead) pushCue(trk, u.rawHead);
+            pushAudioOrTts(trk, 'r', rawHash, rawSpeech);
+
             const isGospel = isMissa && (headLower.includes('phúc âm') || headLower.includes('chịu nạn'));
             const isEpistleOrMissaLesson = isMissa && !isGospel && (
               headLower.includes('bài thư') || headLower.includes('bài đọc') || headLower.includes('bài tiên tri')
             );
-
-            let closing;
             if (isGospel) {
-              closing = 'Lạy Đức Chúa Ki-ri-xi-tô, ngợi khen Chúa.';
+              pushCommon(trk, 'end_ev', 'Lạy Đức Chúa Ki-ri-xi-tô, ngợi khen Chúa.');
             } else if (isEpistleOrMissaLesson) {
-              closing = 'Cám đội ơn Chúa.';
+              pushCommon(trk, 'end_ep', 'Cám đội ơn Chúa.');
             } else {
-              closing = 'Song phần Người, Lạy Chúa, xin thương xót chúng tôi cùng. Cám đội ơn Chúa.';
+              pushCommon(trk, 'end_so', 'Song phần Người, Lạy Chúa, xin thương xót chúng tôi cùng. Cám đội ơn Chúa.');
             }
-
-            pushBlock(lbl, rawBody + ' ' + closing + ' ' + ROMA_THREE_PRAYERS, u.els[0]);
+            pushCommon(trk, 'prayers_3', ROMA_THREE_PRAYERS);
+            pushBlockTracks(lbl, trk, u.els[0]);
           }
         });
       });
@@ -2118,6 +2255,9 @@
 
     return blocks;
   }
+
+  const ttsAudioEl = (typeof Audio !== 'undefined' && RITE === 'roma') ? new Audio() : null;
+  if (ttsAudioEl) ttsAudioEl.preload = 'auto';
 
   const ttsState = {
     blocks: [],
@@ -2198,6 +2338,15 @@
     ttsState.playing = false;
     ttsState.paused = false;
     ttsState.activeUtterance = null;
+    if (ttsAudioEl) {
+      try {
+        ttsAudioEl.onended = null;
+        ttsAudioEl.onerror = null;
+        ttsAudioEl.pause();
+        ttsAudioEl.removeAttribute('src');
+        ttsAudioEl.load();
+      } catch (_) {}
+    }
     safeCancelSynth();
     clearTtsHighlight();
     updateTtsUi();
@@ -2245,6 +2394,9 @@
   function haltTtsWithNotice(msg) {
     ttsState.paused = true;
     ttsState.activeUtterance = null;
+    if (ttsAudioEl) {
+      try { ttsAudioEl.pause(); } catch (_) {}
+    }
     safeCancelSynth();
     if (ttsState.blocks.length) {
       ttsState.blockIdx = 0;
@@ -2254,6 +2406,21 @@
     updateTtsUi();
     const st = $('bd-tts-status');
     if (st) st.textContent = msg;
+  }
+
+  function advanceSpeechChunk(myRunId) {
+    if (!ttsState.playing || myRunId !== ttsState.runId) return;
+    const blk = ttsState.blocks[ttsState.blockIdx];
+    if (!blk) {
+      stopTts();
+      return;
+    }
+    ttsState.chunkIdx++;
+    if (ttsState.chunkIdx >= blk.chunks.length) {
+      ttsState.blockIdx++;
+      ttsState.chunkIdx = 0;
+    }
+    speakCurrentChunk(myRunId);
   }
 
   function speakCurrentChunk(myRunId) {
@@ -2266,20 +2433,44 @@
     highlightTtsEl(blk.el);
     updateTtsUi();
 
-    const text = blk.chunks[ttsState.chunkIdx];
-    if (!text) {
-      ttsState.blockIdx++;
-      ttsState.chunkIdx = 0;
-      speakCurrentChunk(myRunId);
+    const item = blk.chunks[ttsState.chunkIdx];
+    if (!item) {
+      advanceSpeechChunk(myRunId);
       return;
     }
 
+    const rateEl = $('bd-tts-rate');
+    const rate = rateEl ? parseFloat(rateEl.value) || 1.0 : 1.0;
+
+    if (item.kind === 'audio' && ttsAudioEl) {
+      safeCancelSynth();
+      ttsAudioEl.onended = () => advanceSpeechChunk(myRunId);
+      ttsAudioEl.onerror = () => {
+        if (myRunId !== ttsState.runId || !ttsState.playing) return;
+        advanceSpeechChunk(myRunId);
+      };
+      ttsAudioEl.src = item.url;
+      ttsAudioEl.playbackRate = rate;
+      const playPromise = ttsAudioEl.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch((err) => {
+          if (myRunId !== ttsState.runId || !ttsState.playing) return;
+          if (err && err.name === 'AbortError') return;
+          advanceSpeechChunk(myRunId);
+        });
+      }
+      return;
+    }
+
+    if (ttsAudioEl && !ttsAudioEl.paused) {
+      try { ttsAudioEl.pause(); } catch (_) {}
+    }
+    const text = item.text || String(item);
     const utt = new SpeechSynthesisUtterance(text);
     const v = ttsState.triedDefaultVoice ? null : pickViVoice();
     if (v) utt.voice = v;
     utt.lang = (v && v.lang) || 'vi-VN';
-    const rateEl = $('bd-tts-rate');
-    utt.rate = rateEl ? parseFloat(rateEl.value) || 1.0 : 1.0;
+    utt.rate = rate;
     const startedAt = (window.performance ? performance.now() : Date.now());
 
     utt.onend = () => {
@@ -2294,18 +2485,13 @@
           return;
         }
         if (ttsState.consecFastEnds >= 2) {
-          haltTtsWithNotice('Trình duyệt chưa phát được tiếng. Trên điện thoại: kiểm tra âm lượng Đa phương tiện và vào Cài đặt → Chuyển văn bản thành giọng nói để tải Tiếng Việt.');
+          haltTtsWithNotice('Chưa có tệp âm thanh cho ngày này và trình duyệt chưa phát được giọng đọc tự động.');
           return;
         }
       } else {
         ttsState.consecFastEnds = 0;
       }
-      ttsState.chunkIdx++;
-      if (ttsState.chunkIdx >= blk.chunks.length) {
-        ttsState.blockIdx++;
-        ttsState.chunkIdx = 0;
-      }
-      speakCurrentChunk(myRunId);
+      advanceSpeechChunk(myRunId);
     };
     utt.onerror = (ev) => {
       if (myRunId !== ttsState.runId || !ttsState.playing) return;
@@ -2319,18 +2505,12 @@
       }
       if (ttsState.consecErrs >= 2) {
         haltTtsWithNotice(
-          'Trình duyệt chưa phát được giọng đọc tự động' +
-          (errCode ? ' (' + errCode + ')' : '') +
-          '. Hãy thử mở trên Microsoft Edge / Chrome có bật giọng Tiếng Việt.'
+          'Chưa có tệp âm thanh cho ngày này và trình duyệt chưa phát được giọng đọc tự động' +
+          (errCode ? ' (' + errCode + ')' : '') + '.'
         );
         return;
       }
-      ttsState.chunkIdx++;
-      if (ttsState.chunkIdx >= blk.chunks.length) {
-        ttsState.blockIdx++;
-        ttsState.chunkIdx = 0;
-      }
-      speakCurrentChunk(myRunId);
+      advanceSpeechChunk(myRunId);
     };
 
     ttsState.activeUtterance = utt;
@@ -2339,6 +2519,9 @@
 
   function jumpTtsTo(targetBlock, targetChunk) {
     const myRunId = ++ttsState.runId;
+    if (ttsAudioEl) {
+      try { ttsAudioEl.pause(); } catch (_) {}
+    }
     const canceled = safeCancelSynth();
     ttsState.paused = false;
     ttsState.consecErrs = 0;
@@ -2354,15 +2537,29 @@
 
   function pauseOrResumeTts() {
     if (!ttsState.playing) return;
+    const blk = ttsState.blocks[ttsState.blockIdx];
+    const curItem = blk && blk.chunks[ttsState.chunkIdx];
     if (ttsState.paused) {
       ttsState.paused = false;
       ttsState.consecErrs = 0;
       ttsState.consecFastEnds = 0;
+      if (curItem && curItem.kind === 'audio' && ttsAudioEl && ttsAudioEl.src) {
+        updateTtsUi();
+        const rateEl = $('bd-tts-rate');
+        ttsAudioEl.playbackRate = rateEl ? parseFloat(rateEl.value) || 1.0 : 1.0;
+        ttsAudioEl.play().catch(() => {});
+        return;
+      }
       const myRunId = ++ttsState.runId;
       speakCurrentChunk(myRunId);
     } else {
-      ttsState.runId++;
       ttsState.paused = true;
+      if (curItem && curItem.kind === 'audio' && ttsAudioEl) {
+        try { ttsAudioEl.pause(); } catch (_) {}
+        updateTtsUi();
+        return;
+      }
+      ttsState.runId++;
       ttsState.activeUtterance = null;
       safeCancelSynth();
       updateTtsUi();
@@ -2430,6 +2627,13 @@
 
     $('bd-tts-rate').addEventListener('change', () => {
       if (!ttsState.playing) return;
+      const blk = ttsState.blocks[ttsState.blockIdx];
+      const curItem = blk && blk.chunks[ttsState.chunkIdx];
+      if (curItem && curItem.kind === 'audio' && ttsAudioEl) {
+        const rateEl = $('bd-tts-rate');
+        ttsAudioEl.playbackRate = rateEl ? parseFloat(rateEl.value) || 1.0 : 1.0;
+        return;
+      }
       jumpTtsTo(ttsState.blockIdx, ttsState.chunkIdx);
     });
 
@@ -2873,12 +3077,14 @@
     }
 
     try {
-      const [idxData, expData] = await Promise.all([
+      const [idxData, expData, audMan] = await Promise.all([
         fetchJson('index.json'),
         RITE === 'byz' ? fetchJson('expanded.json').catch(() => null) : Promise.resolve(null),
+        RITE === 'roma' ? fetch(AUDIO_BASE + 'manifest.json', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
       ]);
       INDEX = idxData;
       EXPANDED = expData;
+      AUDIO_MANIFEST = audMan;
       INDEX.parts.forEach((p) =>
         p.groups.forEach((g) =>
           g.days.forEach((d) => {
