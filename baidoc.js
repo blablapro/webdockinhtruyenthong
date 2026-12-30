@@ -442,8 +442,40 @@
     return candidates;
   }
 
-  // ---------------- Lịch Phụng vụ Byzantinô ----------------
-  function computeByzToday(date, cal, mode) {
+  // ---------------- Lịch Phụng vụ Byzantinô (Typikon Nga & Hy Lạp) ----------------
+  const BYZ_LORD_GREAT_FEASTS = new Set(['09-14', '12-25', '01-01', '01-06', '08-06']);
+  const BYZ_THEOTOKOS_GREAT_FEASTS = new Set(['09-08', '11-21', '08-15']);
+  const BYZ_SPECIAL_CROSS_FEASTS = new Set(['02-02', '03-25']);
+
+  function byzFixedToCivil(fYear, fMonth1, fDay, mode) {
+    if (mode === 'russo') {
+      return new Date(fYear, fMonth1 - 1, fDay + julianToGregorianDelta(fYear));
+    }
+    return new Date(fYear, fMonth1 - 1, fDay);
+  }
+
+  function byzPentecostDayId(cal, weekNum, dowIdx) {
+    if (weekNum >= 2 && weekNum <= 32) {
+      return cal.pentecost[(weekNum - 2) * 7 + dowIdx] || null;
+    }
+    if (weekNum === 33 && cal.extraWeek33 && dowIdx <= 4) {
+      return cal.extraWeek33[dowIdx] || null;
+    }
+    return null;
+  }
+
+  function byzRankScore(rankStr, mmdd) {
+    if (BYZ_LORD_GREAT_FEASTS.has(mmdd)) return 7;
+    if (BYZ_THEOTOKOS_GREAT_FEASTS.has(mmdd) || BYZ_SPECIAL_CROSS_FEASTS.has(mmdd)) return 6;
+    const r = String(rankStr || '');
+    if (r.includes('Đại Lễ')) return 6;
+    if (r.includes('Canh Thức')) return 5;
+    if (r.includes('Polyeleos')) return 4;
+    if (r.includes('Vinh Tụng Ca')) return 3;
+    return 1;
+  }
+
+  function computeByzPlan(date, cal, mode) {
     const Y = date.getFullYear();
     let pYear = Y;
     let pascha = orthodoxPascha(Y);
@@ -457,33 +489,174 @@
         pascha = nextP;
       }
     }
-    const diff = daysBetween(date, pascha);
-    const movableIds = [];
+    const diff = daysBetween(date, pascha); // 0 = Pascha, 49 = Pentecost, 56 = All Saints
+    const wd = date.getDay(); // 0 = CN .. 6 = Thứ Bảy
+    const delta = julianToGregorianDelta(Y);
+    const fixedDate = mode === 'russo' ? addDays(date, -delta) : date;
+    const fY = fixedDate.getFullYear();
+    const fM = fixedDate.getMonth() + 1;
+    const fD = fixedDate.getDate();
+    const mmdd = pad2(fM) + '-' + pad2(fD);
+    const fixedMenaionIds = cal.menaion[mmdd] || [];
+    const ms = cal.movSpecial || {};
+
+    // Xác định các mốc lễ di động gắn với Lịch Cố Định
+    const exaltYear = pYear;
+    const exaltCivil = byzFixedToCivil(exaltYear, 9, 14, mode);
+    const sunAfterExalt = addDays(exaltCivil, 7 - exaltCivil.getDay()); // nếu 14/9 là CN -> +7; nếu T2 -> +6
+    const monAfterSunAfterExalt = addDays(sunAfterExalt, 1);
+
+    // Các ngày đặc biệt m*_d00_* (Tổ Phụ, Trước/Sau Suy Tôn, Giáng Sinh, Hiển Linh, Công Đồng VII, Thánh Juong Thượng Hải)
+    let specialFixedId = null;
+    let specialKey = null;
+    let royalHoursId = null;
+
+    if (fM === 9 && fD >= 7 && fD <= 13) {
+      if (wd === 6 && ms.EXALT_SAT_PRE) { specialFixedId = ms.EXALT_SAT_PRE; specialKey = 'EXALT_SAT_PRE'; }
+      if (wd === 0 && ms.EXALT_SUN_PRE) { specialFixedId = ms.EXALT_SUN_PRE; specialKey = 'EXALT_SUN_PRE'; }
+    } else if (fM === 9 && fD >= 15 && fD <= 21) {
+      if (wd === 6 && ms.EXALT_SAT_POST) { specialFixedId = ms.EXALT_SAT_POST; specialKey = 'EXALT_SAT_POST'; }
+      if (wd === 0 && ms.EXALT_SUN_POST) { specialFixedId = ms.EXALT_SUN_POST; specialKey = 'EXALT_SUN_POST'; }
+    } else if (fM === 10 && fD >= 11 && fD <= 17 && wd === 0 && ms.FATHERS_7TH) {
+      specialFixedId = ms.FATHERS_7TH;
+      specialKey = 'FATHERS_7TH';
+    } else if (fM === 12 && fD >= 11 && fD <= 17 && wd === 0 && ms.FOREFATHERS) {
+      specialFixedId = ms.FOREFATHERS;
+      specialKey = 'FOREFATHERS';
+    } else if (fM === 12 && fD >= 18 && fD <= 24) {
+      if (wd === 6 && ms.NAT_SAT_PRE) { specialFixedId = ms.NAT_SAT_PRE; specialKey = 'NAT_SAT_PRE'; }
+      if (wd === 0 && ms.NAT_SUN_PRE) { specialFixedId = ms.NAT_SUN_PRE; specialKey = 'NAT_SUN_PRE'; }
+    }
+
+    // Đêm Vọng & Giờ Kinh Vương Giả Lễ Giáng Sinh (22–24/12)
+    const natEveCivil = byzFixedToCivil(fM === 12 ? fY : fY, 12, 24, mode);
+    if (fM === 12 && fD >= 22 && fD <= 24) {
+      const eveWd = natEveCivil.getDay();
+      if (eveWd === 0 || eveWd === 6) {
+        if (wd === 5 && ms.NAT_EVE) { royalHoursId = ms.NAT_EVE; }
+        if (fD === 24 && ms.NAT_EVE_WEEKEND) {
+          // Nếu 24/12 rơi vào Thứ Bảy hay Chúa Nhựt: bài Thứ Bảy/CN trước Giáng Sinh làm chính + kèm mục Đêm Vọng cuối tuần
+          if (!specialFixedId) { specialFixedId = ms.NAT_EVE_WEEKEND; specialKey = 'NAT_EVE_WEEKEND'; }
+        }
+      } else if (fD === 24 && ms.NAT_EVE) {
+        specialFixedId = ms.NAT_EVE;
+        specialKey = 'NAT_EVE';
+      }
+    }
+
+    // Thứ Bảy / Chúa Nhựt sau Giáng Sinh (26/12–01/01, ngoại trừ trùng 01/01 Cắt Bì)
+    if (!specialFixedId && ((fM === 12 && fD >= 26) || (fM === 1 && fD === 1))) {
+      if (wd === 6 && ms.NAT_SAT_POST && mmdd !== '01-01') { specialFixedId = ms.NAT_SAT_POST; specialKey = 'NAT_SAT_POST'; }
+      if (wd === 0 && ms.NAT_SUN_POST) { specialFixedId = ms.NAT_SUN_POST; specialKey = 'NAT_SUN_POST'; }
+    }
+
+    // Chu kỳ Hiển Linh (06/01 ± 7 ngày)
+    const theoYear = fM === 12 ? fY + 1 : fY;
+    const theoCivil = byzFixedToCivil(theoYear, 1, 6, mode);
+    const theoDelta = daysBetween(date, theoCivil);
+    if (!specialFixedId && theoDelta >= -7 && theoDelta <= -1) {
+      if (wd === 6 && ms.THEO_SAT_PRE) { specialFixedId = ms.THEO_SAT_PRE; specialKey = 'THEO_SAT_PRE'; }
+      if (wd === 0 && ms.THEO_SUN_PRE) { specialFixedId = ms.THEO_SUN_PRE; specialKey = 'THEO_SUN_PRE'; }
+    } else if (!specialFixedId && theoDelta >= 1 && theoDelta <= 7) {
+      if (wd === 6 && ms.THEO_SAT_POST) { specialFixedId = ms.THEO_SAT_POST; specialKey = 'THEO_SAT_POST'; }
+      if (wd === 0 && ms.THEO_SUN_POST) { specialFixedId = ms.THEO_SUN_POST; specialKey = 'THEO_SUN_POST'; }
+    }
+    if (fM === 1 && fD >= 3 && fD <= 5) {
+      const theoEveCivil = byzFixedToCivil(fY, 1, 5, mode);
+      const eveWd = theoEveCivil.getDay();
+      if (eveWd === 0 || eveWd === 6) {
+        if (wd === 5 && ms.THEO_EVE) { royalHoursId = ms.THEO_EVE; }
+        if (fD === 5 && ms.THEO_EVE_LITURGY && !specialFixedId) { specialFixedId = ms.THEO_EVE_LITURGY; specialKey = 'THEO_EVE_LITURGY'; }
+      } else if (fD === 5) {
+        if (ms.THEO_EVE) royalHoursId = ms.THEO_EVE;
+        if (ms.THEO_EVE_LITURGY) { specialFixedId = ms.THEO_EVE_LITURGY; specialKey = 'THEO_EVE_LITURGY'; }
+      }
+    }
+    if (mode === 'russo' && fM === 6 && wd === 6 && Math.abs(fD - 19) <= 3 && ms.ST_JOHN_SHANGHAI) {
+      if (!specialFixedId) { specialFixedId = ms.ST_JOHN_SHANGHAI; specialKey = 'ST_JOHN_SHANGHAI'; }
+    }
+
+    // 1. Tính Chu kỳ Di động (Triodion / Pentecostarion / Sau Hiện Xuống + Bước nhảy Luca)
+    const triodionIds = [];
+    let pentId = null;
+    let apId = null;
+    let evId = null;
     let movableNote = '';
+    const isAllSaintsRus = diff === 63; // p3_007 (CN 2 sau Hiện Xuống)
 
     if (diff >= -70 && diff <= -1) {
-      (cal.triodion[String(diff)] || []).forEach((id) => movableIds.push(id));
+      (cal.triodion[String(diff)] || []).forEach((id) => triodionIds.push(id));
     } else if (diff >= 0 && diff <= 56) {
-      const id = cal.pentecostarion[diff];
-      if (id) movableIds.push(id);
+      pentId = cal.pentecostarion[diff] || null;
     } else if (diff >= 57) {
-      const idx = diff - 57;
-      if (idx < cal.pentecost.length) {
-        movableIds.push(cal.pentecost[idx]);
+      const rawWeek = Math.floor((diff - 57) / 7) + 2; // 2..32+
+      const dowIdx = (diff - 57) % 7; // 0=T2..6=CN
+      const wkJump = Math.floor((daysBetween(monAfterSunAfterExalt, pascha) - 57) / 7) + 2;
+      let apWeek = rawWeek;
+      let evWeek = rawWeek;
+
+      if (date >= monAfterSunAfterExalt) {
+        evWeek = rawWeek + (18 - wkJump);
+        if (evWeek !== apWeek) {
+          movableNote = (mode === 'russo' ? 'Theo Luật Bước Nhảy Luca (Lịch Russô): ' : 'Theo Luật Bước Nhảy Luca (Lịch Grêcô): ')
+            + 'Thư Thánh đọc theo Tuần ' + apWeek + ', Evang đọc theo Tuần ' + evWeek + ' sau Lễ Hiện Xuống.';
+        }
+      } else if (mode === 'russo' && rawWeek >= 18 && date > exaltCivil && dowIdx <= 4) {
+        // Tuần chuyển tiếp ngay sau Suy Tôn trước CN sau Suy Tôn: đọc bù Tuần 11 Mattheô
+        evWeek = 11;
+        movableNote = 'Tuần chuyển tiếp sau Lễ Suy Tôn (Lịch Russô): Thư Thánh theo Tuần ' + apWeek + ', Evang đọc bù Tuần 11 Mattheô trước khi sang Bước Nhảy Luca.';
+      }
+
+      // Luật Nga tuần trước CN Tổ Phụ (khi CN Tổ Phụ rơi vào tuần 30+ dùng lại Col 3:4-11 & Lc 14:16-24)
+      if (mode === 'russo' && dowIdx === 6 && !specialKey && fM === 12 && fD >= 4 && fD <= 10) {
+        if (apWeek === 29) apWeek = 30;
+        if (evWeek === 28) evWeek = 29;
+      }
+
+      // Xử lý tuần dư cuối năm (sau Lễ Hiển Linh hoặc trước Triodion)
+      if (diff === -77 && wd === 0 && !specialKey) {
+        // Chúa Nhựt Ông Giakêu (ngay trước CN Thu Thuế -70)
+        apId = cal.pentecost[216]; // p3_217
+        evId = cal.pentecost[216];
       } else {
-        const extraWeeks = Math.floor((idx - cal.pentecost.length) / 7);
-        const dayInWeek = (diff - 57) % 7;
-        const wrapWeek = 26 + (extraWeeks % 4);
-        const wrapIdx = wrapWeek * 7 + dayInWeek;
-        if (cal.pentecost[wrapIdx]) {
-          movableIds.push(cal.pentecost[wrapIdx]);
-          movableNote = 'Năm nay có nhiều tuần dư sau lễ Hiện Xuống nên chu kỳ thường niên đọc lặp lại tuần trước Chúa Nhựt Ông Giakêu.';
+        // Khi sang tuần 33/34 sau Hiện Xuống (giai đoạn sau Hiển Linh)
+        let effApWeek = apWeek;
+        if (mode === 'russo' && effApWeek > 32 && theoDelta > 0 && (18 - wkJump) >= 0) {
+          effApWeek = effApWeek - 1;
+        }
+        if (effApWeek > 32) {
+          if (effApWeek === 33 && dowIdx <= 4) {
+            apId = byzPentecostDayId(cal, 33, dowIdx);
+          } else if (dowIdx <= 4) {
+            apId = byzPentecostDayId(cal, 32 + ((effApWeek - 33) % 2), dowIdx) || byzPentecostDayId(cal, 32, dowIdx);
+          } else if (dowIdx === 5) {
+            apId = byzPentecostDayId(cal, 32, 5);
+          } else {
+            apId = byzPentecostDayId(cal, 31 - ((effApWeek - 33) % 2), 6);
+          }
+        } else {
+          apId = byzPentecostDayId(cal, effApWeek, dowIdx);
+        }
+
+        if (evWeek > 33) {
+          if (dowIdx <= 4) {
+            evId = byzPentecostDayId(cal, 32 + ((evWeek - 34) % 2), dowIdx);
+          } else if (dowIdx === 5) {
+            evId = byzPentecostDayId(cal, 32, 5);
+          } else {
+            evId = byzPentecostDayId(cal, 31, 6);
+          }
+        } else if (evWeek === 33 && dowIdx >= 5) {
+          evId = byzPentecostDayId(cal, dowIdx === 5 ? 32 : 31, dowIdx);
+        } else {
+          evId = byzPentecostDayId(cal, evWeek, dowIdx);
         }
       }
     }
 
+    // 2. Evang Kinh Sáng Chúa Nhựt (Eothina 1..11)
     let eothinaId = null;
-    if (date.getDay() === 0 && (diff >= 56 || diff < -7)) {
+    if (wd === 0 && (diff >= 56 || diff < -7)) {
       const wFromAllSaints = diff >= 56
         ? Math.floor((diff - 56) / 7)
         : Math.floor((daysBetween(date, orthodoxPascha(pYear - 1)) - 56) / 7);
@@ -491,11 +664,322 @@
       eothinaId = cal.eothina[eoIdx] || null;
     }
 
-    const fixedDate = mode === 'russo' ? addDays(date, -julianToGregorianDelta(Y)) : date;
-    const mmdd = pad2(fixedDate.getMonth() + 1) + '-' + pad2(fixedDate.getDate());
-    const menaionIds = cal.menaion[mmdd] || [];
+    // 3. Áp dụng Luật Kết Hợp Typikon (Precedence / Suppression)
+    const primaryMenaionId = fixedMenaionIds[0] || null;
+    const primaryMeta = primaryMenaionId ? dayLookup.get(primaryMenaionId) : null;
+    const menaionRank = byzRankScore(primaryMeta ? primaryMeta.r : '', mmdd);
+    const isLordGreatFeast = BYZ_LORD_GREAT_FEASTS.has(mmdd) || diff === -7 || (diff >= 0 && diff <= 6) || diff === 39 || diff === 49 || diff === 50;
+    const isPresentation = mmdd === '02-02';
+    const isAnnunciation = mmdd === '03-25';
+    const isInGreatLentWeekday = diff >= -48 && diff <= -8 && wd >= 1 && wd <= 5;
+    const isWeek1Lent = diff >= -48 && diff <= -44;
+    const isHolyWeekWeekday = diff >= -6 && diff <= -1;
+    const isTriodionSunday = wd === 0 && diff >= -70 && diff <= -7;
+    const isPentecostSunday = wd === 0 && diff >= 0 && diff <= 56;
 
-    return { pascha, diff, fixedDate, movableIds, movableNote, eothinaId, menaionIds };
+    let suppressEothina = false;
+    let suppressMovableLiturgy = false;
+    let keepMenaionInLiturgy = false;
+    let keepMenaionUevAndVespers = false;
+    let presentationTriodionMix = false;
+    let rubricNotes = [];
+
+    if (BYZ_LORD_GREAT_FEASTS.has(mmdd)) {
+      // Đại Lễ Chúa cố định (14/09, 25/12, 01/01, 06/01, 06/08) thay thế toàn bộ Di động & Eothina
+      suppressMovableLiturgy = true;
+      suppressEothina = true;
+      keepMenaionInLiturgy = true;
+      keepMenaionUevAndVespers = true;
+      rubricNotes.push('Đại Lễ của Chúa thay thế các bài đọc chu kỳ di động và Evang Kinh Sáng Chúa Nhựt.');
+    } else if (isLordGreatFeast) {
+      // Đại Lễ Chúa di động (Lễ Lá, Tuần Bát Nhật Phục Sinh, Thăng Thiên, Ngũ Tuần) giữ trọn bài Triodion/Pentecostarion
+      suppressEothina = true;
+      keepMenaionInLiturgy = false;
+      keepMenaionUevAndVespers = false;
+    } else if (isPresentation && (isTriodionSunday || isPentecostSunday)) {
+      // Lễ Dâng Chúa (02/02) trùng Chúa Nhựt Triodion (VD 15/02/2026): Giờ Chiều & Kinh Sáng của Lễ (thay Eothina), Phụng vụ Lễ dùng CN Triodion!
+      presentationTriodionMix = true;
+      suppressEothina = true;
+      keepMenaionUevAndVespers = true;
+      keepMenaionInLiturgy = false;
+      rubricNotes.push('Lễ Dâng Chúa trùng Chúa Nhựt Triodion: Giờ Chiều và Giờ Kinh Sáng lấy theo Lễ Dâng Chúa (thay Eothina); Thánh Lễ đọc bài Chúa Nhựt.');
+    } else if (isAnnunciation && (isInGreatLentWeekday || isHolyWeekWeekday || isTriodionSunday || diff === 0)) {
+      // Lễ Truyền Tin (25/03) rơi vào Mùa Chay / Tuần Thánh: kết hợp
+      keepMenaionUevAndVespers = true;
+      keepMenaionInLiturgy = !isTriodionSunday;
+      if (wd === 0) suppressEothina = true;
+      rubricNotes.push('Lễ Truyền Tin trong Mùa Chay / Tuần Thánh: kết hợp các bài đọc Truyền Tin với Phụng vụ theo mùa.');
+    } else if (isHolyWeekWeekday || (diff >= 0 && diff <= 6)) {
+      // Tuần Thánh & Tuần Bát Nhật Phục Sinh: ưu tiên tuyệt đối Triodion / Pentecostarion
+      suppressEothina = true;
+      keepMenaionInLiturgy = false;
+      keepMenaionUevAndVespers = false;
+    } else if (isInGreatLentWeekday) {
+      // Ngày thường Mùa Chay Cả (T2–T6): chỉ đọc Cựu Ước Mùa Chay; không cử hành Liturgy Thánh thường
+      keepMenaionInLiturgy = BYZ_THEOTOKOS_GREAT_FEASTS.has(mmdd) || BYZ_SPECIAL_CROSS_FEASTS.has(mmdd);
+      keepMenaionUevAndVespers = !isWeek1Lent && menaionRank >= 5;
+    } else if (wd === 0) {
+      // Chúa Nhựt:
+      if (BYZ_THEOTOKOS_GREAT_FEASTS.has(mmdd) || BYZ_SPECIAL_CROSS_FEASTS.has(mmdd)) {
+        suppressEothina = true;
+        keepMenaionUevAndVespers = true;
+        keepMenaionInLiturgy = true;
+      } else if (specialKey && (specialKey === 'FOREFATHERS' || specialKey === 'NAT_SUN_PRE' || specialKey === 'NAT_EVE_WEEKEND' || specialKey === 'THEO_EVE_LITURGY')) {
+        // Các Chúa Nhựt di động đặc biệt có bài thay thế riêng (Tổ Phụ, Trước Giáng Sinh, Đêm Vọng cuối tuần)
+        suppressMovableLiturgy = true;
+        keepMenaionInLiturgy = false; // bài Thánh nhỏ (như Thánh Phêrô 21/12 J hay Nilô) nhường cho Chúa Nhựt
+        rubricNotes.push('Chúa Nhựt di động đặc biệt (' + ((dayLookup.get(specialFixedId) || {}).t || specialKey) + ') được cử hành chính tại Thánh Lễ.');
+      } else if (specialKey) {
+        // Các Chúa Nhựt Trước/Sau Suy Tôn, Các Tổ Phụ Công Đồng VII, Sau Giáng Sinh, Trước/Sau Hiển Linh: giữ kết hợp với bài Chúa Nhựt p3
+        keepMenaionInLiturgy = (menaionRank >= 4 && !isTriodionSunday && !isPentecostSunday);
+        keepMenaionUevAndVespers = keepMenaionInLiturgy;
+        rubricNotes.push('Chúa Nhựt kính nhớ (' + ((dayLookup.get(specialFixedId) || {}).t || specialKey) + ') kết hợp với bài đọc Chúa Nhựt theo tuần.');
+      } else if (menaionRank >= 4 && !isTriodionSunday && !isPentecostSunday) {
+        // Thánh bậc Polyeleos / Canh Thức trùng Chúa Nhựt (trừ Triodion/Pentecostarion) -> giữ kết hợp
+        keepMenaionUevAndVespers = true;
+        keepMenaionInLiturgy = true;
+      } else {
+        // Thánh bậc nhỏ trùng Chúa Nhựt -> không đọc ở Thánh Lễ
+        keepMenaionInLiturgy = false;
+        keepMenaionUevAndVespers = false;
+      }
+    } else {
+      // Thứ Hai – Thứ Bảy ngoài Mùa Chay:
+      if (specialKey && (specialKey === 'NAT_EVE_WEEKEND' || specialKey === 'THEO_EVE_LITURGY')) {
+        suppressMovableLiturgy = true;
+      }
+      if (BYZ_THEOTOKOS_GREAT_FEASTS.has(mmdd) || BYZ_SPECIAL_CROSS_FEASTS.has(mmdd)) {
+        // Đại Lễ Đức Bà (08/09, 21/11, 15/08): thay hoàn toàn bài ngày thường
+        suppressMovableLiturgy = true;
+        keepMenaionUevAndVespers = true;
+        keepMenaionInLiturgy = true;
+      } else if (menaionRank >= 5 || mmdd === '12-06' || mmdd === '10-01' || mmdd === '11-08') {
+        // Lễ Canh Thức / Lễ Trọng lớn ngày thường: WebTypikon ưu tiên bài Lễ (và vẫn có thể tra cứu bài ngày thường)
+        keepMenaionUevAndVespers = true;
+        keepMenaionInLiturgy = true;
+        if (mode === 'russo') suppressMovableLiturgy = true;
+      } else if (menaionRank >= 4) {
+        // Lễ Polyeleos (kết hợp với bài ngày thường)
+        keepMenaionUevAndVespers = true;
+        keepMenaionInLiturgy = true;
+      } else {
+        // Ngày thường có Thánh bậc nhỏ (3/4/5/6 stichera) -> Liturgy chỉ đọc bài Chu kỳ Di động (Menaion để ở nút xem thêm)
+        keepMenaionUevAndVespers = false;
+        keepMenaionInLiturgy = false;
+      }
+    }
+
+    if (movableNote) rubricNotes.unshift(movableNote);
+
+    return {
+      pascha,
+      diff,
+      fixedDate,
+      mmdd,
+      mode,
+      wd,
+      triodionIds,
+      pentId,
+      apId: suppressMovableLiturgy ? null : apId,
+      evId: suppressMovableLiturgy ? null : evId,
+      eothinaId: suppressEothina ? null : eothinaId,
+      specialFixedId,
+      specialKey,
+      royalHoursId,
+      fixedMenaionIds,
+      keepMenaionUevAndVespers,
+      keepMenaionInLiturgy,
+      presentationTriodionMix,
+      isLordGreatFeast,
+      isInGreatLentWeekday,
+      isHolyWeekWeekday,
+      isAllSaintsRus,
+      rubricNotes,
+    };
+  }
+
+  function buildCombinedByzDay(plan, loaded) {
+    const getDay = (id) => (id ? loaded.get(id) : null);
+    const triDays = plan.triodionIds.map(getDay).filter(Boolean);
+    const pentDay = getDay(plan.pentId);
+    const apDay = getDay(plan.apId);
+    const evDay = getDay(plan.evId);
+    const eoDay = getDay(plan.eothinaId);
+    const spDay = getDay(plan.specialFixedId);
+    const rhDay = getDay(plan.royalHoursId);
+    const menDays = plan.fixedMenaionIds.map(getDay).filter(Boolean);
+
+    const hours = [];
+    const pushHour = (title, items) => {
+      const clean = items.filter((it) => it && (('x' in it) || ('com' in it) || ('ref' in it)));
+      if (clean.length) hours.push({ title, items: clean });
+    };
+
+    // Đặc biệt: Thứ Sáu Tuần Thánh hoặc Thứ Bảy Tuần Thánh hoặc Tuần Thánh -> giữ nguyên cấu trúc đặc thù của Triodion (kẹp Truyền Tin nếu trùng 25/03)
+    if (plan.isHolyWeekWeekday && triDays.length) {
+      const hwItems = [];
+      triDays.forEach((td) => {
+        if (triDays.length > 1) hwItems.push({ n: td.t });
+        (td.it || []).forEach((it) => hwItems.push(it));
+      });
+      if (plan.keepMenaionUevAndVespers || plan.keepMenaionInLiturgy) {
+        menDays.forEach((md) => {
+          hwItems.push({ n: 'Kết hợp Lễ cố định: ' + md.t });
+          (md.it || []).forEach((it) => hwItems.push(it));
+        });
+      }
+      pushHour('Các Giờ Kinh Tuần Thánh', hwItems);
+    } else {
+      // 1. Giờ Thứ Sáu (Mùa Chay Cả: bài Isaia hr6 đi trước Giờ Chiều)
+      const hr6Items = [];
+      triDays.forEach((td) => {
+        (td.it || []).forEach((it) => { if (it.s === 'hr6') hr6Items.push(it); });
+      });
+      if (hr6Items.length) pushHour('Giờ Thứ Sáu (Mùa Chay Cả)', hr6Items);
+
+      // 2. Các Giờ Kinh Vương Giả (nếu vào Vọng Giáng Sinh / Hiển Linh)
+      const royalItems = [];
+      const collectRoyal = (dObj) => {
+        if (!dObj) return;
+        (dObj.it || []).forEach((it) => royalItems.push(it));
+      };
+      if (rhDay) collectRoyal(rhDay);
+      if (spDay && spDay.t.includes('Vương Giả')) collectRoyal(spDay);
+      if (royalItems.length) pushHour('Các Giờ Kinh Vương Giả', royalItems);
+
+      // 3. Giờ Kinh Chiều (Parêmia Cựu Ước từ Triodion / Pentecostarion / Menaion)
+      const vespItems = [];
+      triDays.forEach((td) => {
+        (td.it || []).forEach((it) => { if (it.s === 'ot') vespItems.push(it); });
+      });
+      if (pentDay) {
+        (pentDay.it || []).forEach((it) => { if (it.s === 'ot') vespItems.push(it); });
+      }
+      if (plan.keepMenaionUevAndVespers || (plan.mmdd === '12-24' || plan.mmdd === '01-05')) {
+        menDays.forEach((md) => {
+          (md.it || []).forEach((it) => { if (it.s === 'ot') vespItems.push(it); });
+        });
+      }
+      if (vespItems.length) pushHour('Giờ Kinh Chiều', vespItems);
+
+      // 4. Giờ Kinh Sáng (Eothina hoặc Evang Kinh Sáng của Đại Lễ / Thánh Trọng)
+      const matItems = [];
+      if (eoDay) {
+        (eoDay.it || []).forEach((it) => matItems.push(it));
+      }
+      if (pentDay) {
+        (pentDay.it || []).forEach((it) => { if (it.s === 'uev') matItems.push(it); });
+      }
+      triDays.forEach((td) => {
+        (td.it || []).forEach((it) => { if (it.s === 'uev') matItems.push(it); });
+      });
+      if (plan.keepMenaionUevAndVespers) {
+        menDays.forEach((md) => {
+          (md.it || []).forEach((it) => { if (it.s === 'uev') matItems.push(it); });
+        });
+      }
+      if (matItems.length) pushHour('Giờ Kinh Sáng', matItems);
+
+      // 5. Phụng Vụ Thánh Lễ (Sắp theo đúng thứ tự: Tất cả Tông Đồ Thư [ap] trước -> Tất cả Evang [ev] sau)
+      const litAp = [];
+      const litEv = [];
+      const collectLit = (dObj, skipRussianAllSaints) => {
+        if (!dObj) return;
+        const its = dObj.it || [];
+        its.forEach((it, idx) => {
+          if (skipRussianAllSaints && dObj.id === 'p3_007' && idx >= 2) return;
+          if (it.s === 'ap') litAp.push(it);
+          else if (it.s === 'ev' || (!it.s && 'x' in it)) litEv.push(it);
+        });
+      };
+
+      // Nếu ngày thường Mùa Chay Cả không có Liturgy (chỉ có 6th Hour + Vespers), không mở mục Thánh Lễ trừ khi có Lễ trọng (Truyền Tin)
+      if (!plan.isInGreatLentWeekday || plan.keepMenaionInLiturgy) {
+        if (plan.presentationTriodionMix) {
+          // 15/02/2026: Liturgy chỉ đọc CN Triodion
+          triDays.forEach((td) => collectLit(td, false));
+        } else {
+          // Các bài Di động (Triodion / Pentecostarion / Sau Hiện Xuống / CN Đặc biệt)
+          if (spDay && !spDay.t.includes('Vương Giả')) collectLit(spDay, false);
+          if (triDays.length) triDays.forEach((td) => collectLit(td, false));
+          if (pentDay) collectLit(pentDay, false);
+
+          // Khi apDay và evDay từ chu kỳ Sau Hiện Xuống (có thể khác tuần nhau!)
+          if (apDay) {
+            (apDay.it || []).forEach((it, idx) => {
+              if (plan.mode === 'greco' && apDay.id === 'p3_007' && idx >= 2) return;
+              if (it.s === 'ap') litAp.push(it);
+            });
+          }
+          if (evDay) {
+            (evDay.it || []).forEach((it, idx) => {
+              if (plan.mode === 'greco' && evDay.id === 'p3_007' && idx >= 2) return;
+              if (it.s === 'ev') litEv.push(it);
+            });
+          }
+
+          if (plan.keepMenaionInLiturgy) {
+            menDays.forEach((md) => collectLit(md, false));
+          }
+        }
+      }
+      if (litAp.length || litEv.length) {
+        // Bỏ trùng lặp bài đọc giống hệt nhau
+        const seenCid = new Set();
+        const dedup = (arr) => arr.filter((it) => {
+          const key = (it.h || '') + '|' + (it.c || '');
+          if (!key || key === '|') return true;
+          if (seenCid.has(key)) return false;
+          seenCid.add(key);
+          return true;
+        });
+        pushHour('Phụng Vụ Thánh Lễ', [...dedup(litAp), ...dedup(litEv)]);
+      }
+    }
+
+    // Tạo tiêu đề ngày tổng hợp & dòng Kính nhớ
+    const titleParts = [];
+    if (BYZ_LORD_GREAT_FEASTS.has(plan.mmdd) && menDays[0]) {
+      titleParts.push(menDays[0].t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, ''));
+    } else if (spDay) {
+      titleParts.push(spDay.t);
+    } else if (triDays[0]) {
+      titleParts.push(triDays[0].t);
+    } else if (pentDay) {
+      titleParts.push(pentDay.t);
+    } else if (menDays[0] && (plan.keepMenaionInLiturgy || plan.mmdd === '02-02')) {
+      titleParts.push(menDays[0].t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, ''));
+    } else if (apDay) {
+      let baseT = apDay.t;
+      if (plan.mode === 'greco' && apDay.id === 'p3_007') {
+        baseT = 'Chúa Nhựt Thứ Nhì Sau Lễ Hiện Xuống';
+      }
+      titleParts.push(baseT);
+    } else if (menDays[0]) {
+      titleParts.push(menDays[0].t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, ''));
+    }
+
+    if (plan.presentationTriodionMix && menDays[0]) {
+      titleParts.push(menDays[0].t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, ''));
+    } else if (!plan.isLordGreatFeast && menDays[0] && (plan.keepMenaionInLiturgy || plan.keepMenaionUevAndVespers)) {
+      const mt = menDays[0].t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, '');
+      if (!titleParts.includes(mt)) titleParts.push(mt);
+    }
+
+    const subtitleBits = [];
+    if (eoDay && !plan.isLordGreatFeast) subtitleBits.push(eoDay.t);
+    if (menDays.length && !plan.keepMenaionInLiturgy && !plan.keepMenaionUevAndVespers) {
+      subtitleBits.push('Kính nhớ trong ngày: ' + menDays.map((m) => m.t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, '')).join('; '));
+    }
+    const commTexts = menDays.map((m) => m.k).filter(Boolean);
+
+    return {
+      title: titleParts.join(' — ') || 'Bài đọc Phụng vụ Đông Phương',
+      rank: subtitleBits.join(' · '),
+      commem: commTexts.join('<br>'),
+      hours,
+      notes: plan.rubricNotes,
+    };
   }
 
   // ---------------- Kết xuất HTML ngày lễ ----------------
@@ -1112,39 +1596,107 @@
       }
       await renderRomaCombinedToday(plan, date);
     } else {
-      const res = computeByzToday(date, INDEX.cal, byzCal);
+      const plan = computeByzPlan(date, INDEX.cal, byzCal);
       const calName = byzCal === 'greco' ? 'Theo lịch Grêcô (Lịch Mới)' : 'Theo lịch Russô (Lịch Cũ — chậm 13 ngày)';
       infoBox.textContent =
         fmtViDate(date) + ' · ' + calName +
-        ' · Lịch Các Thánh: ' + fmtByzDate(res.fixedDate) +
-        ' · Phục Sinh Chính Thống năm ' + res.pascha.getFullYear() + ': ' + fmtByzDate(res.pascha);
+        ' · Lịch Các Thánh: ' + fmtByzDate(plan.fixedDate) +
+        ' · Phục Sinh Chính Thống năm ' + plan.pascha.getFullYear() + ': ' + fmtByzDate(plan.pascha);
 
-      const slots = [];
-      res.movableIds.forEach((id) => slots.push({ id, tag: 'Chu kỳ Di động' }));
-      if (res.eothinaId) slots.push({ id: res.eothinaId, tag: 'Bài Evang Kinh Sáng Chúa Nhựt' });
-      res.menaionIds.forEach((id) => slots.push({ id, tag: 'Lịch Các Thánh (' + (byzCal === 'greco' ? 'Grêcô' : 'Russô') + ')' }));
+      // Các thành phần để nạp và nút tra cứu riêng từng phần
+      const rawRefs = [];
+      const addRaw = (id, tag) => {
+        if (id && !rawRefs.some((x) => x.id === id)) rawRefs.push({ id, tag });
+      };
+      plan.triodionIds.forEach((id) => addRaw(id, 'Triodion'));
+      addRaw(plan.pentId, 'Pentecostarion');
+      addRaw(plan.specialFixedId, 'Lễ Di động (Menaion)');
+      addRaw(plan.royalHoursId, 'Giờ Kinh Vương Giả');
+      addRaw(plan.eothinaId, 'Evang Kinh Sáng');
+      addRaw(plan.apId, 'Tông Đồ Thư');
+      addRaw(plan.evId, 'Evang Chu kỳ');
+      plan.fixedMenaionIds.forEach((id) => addRaw(id, 'Menaion (' + (byzCal === 'greco' ? 'Grêcô' : 'Russô') + ')'));
 
       pillsBox.innerHTML = '';
-      pillsBox.hidden = slots.length <= 1;
-      const allBtn = document.createElement('button');
-      allBtn.type = 'button';
-      allBtn.className = 'bd-btn bd-btn-sm active';
-      allBtn.textContent = 'Xem tất cả (' + slots.length + ')';
-      allBtn.addEventListener('click', () => renderByzSlots(slots, res.movableNote, null, allBtn));
-      pillsBox.appendChild(allBtn);
+      pillsBox.hidden = rawRefs.length === 0;
+      const combBtn = document.createElement('button');
+      combBtn.type = 'button';
+      combBtn.className = 'bd-btn bd-btn-sm active';
+      combBtn.textContent = 'Phụng vụ hôm nay (Hợp nhất)';
+      combBtn.addEventListener('click', () => renderByzCombinedToday(plan, rawRefs, combBtn));
+      pillsBox.appendChild(combBtn);
 
-      slots.forEach((sl) => {
+      rawRefs.forEach((sl) => {
         const meta = dayLookup.get(sl.id);
-        if (!meta) return;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'bd-btn bd-btn-sm';
-        btn.textContent = sl.tag + ': ' + meta.t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, '');
+        btn.textContent = sl.tag + (meta ? ': ' + meta.t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, '') : '');
         btn.addEventListener('click', () => renderByzSlots([sl], '', sl.id, btn));
         pillsBox.appendChild(btn);
       });
 
-      await renderByzSlots(slots, res.movableNote, null, allBtn);
+      await renderByzCombinedToday(plan, rawRefs, combBtn);
+    }
+  }
+
+  async function renderByzCombinedToday(plan, rawRefs, activeBtn) {
+    const pillsBox = $('bd-today-pills');
+    pillsBox.querySelectorAll('.bd-btn').forEach((b) => b.classList.remove('active'));
+    if (activeBtn) activeBtn.classList.add('active');
+
+    const viewer = $('bd-viewer');
+    if (!rawRefs.length) {
+      viewer.innerHTML = '<p class="bd-empty">Không có mục bài đọc cho ngày này.</p>';
+      return;
+    }
+    viewer.innerHTML = '<p class="bd-empty">Đang nạp và kết hợp bài đọc theo Typikon…</p>';
+    try {
+      const loaded = new Map();
+      const entries = await Promise.all(rawRefs.map((sl) => fetchJson('d/' + encodeURIComponent(sl.id) + '.json').then((d) => [sl.id, d])));
+      entries.forEach(([id, d]) => loaded.set(id, d));
+
+      const comb = buildCombinedByzDay(plan, loaded);
+      let html = '';
+      comb.notes.forEach((nt) => {
+        html += '<p class="bd-note">' + esc(nt) + '</p>';
+      });
+
+      html += '<article class="bd-day-card">';
+      html += '<div class="bd-day-tag">Phụng vụ hôm nay (' + (plan.mode === 'greco' ? 'Lịch Grêcô' : 'Lịch Russô') + ')</div>';
+      html += '<h2 class="bd-day-title">' + esc(comb.title) + '</h2>';
+      if (comb.rank) html += '<p class="bd-day-meta">' + esc(comb.rank) + '</p>';
+      if (comb.commem) html += '<div class="bd-commem">' + comb.commem + '</div>';
+
+      if (comb.hours.length > 1) {
+        html += '<div class="bd-jumpbar">';
+        html += '<button type="button" class="bd-btn bd-btn-sm active" data-hour-filter="all">Tất cả (' + comb.hours.length + ')</button>';
+        comb.hours.forEach((hr, idx) => {
+          const hid = 'byz-hr-' + idx;
+          html += '<button type="button" class="bd-btn bd-btn-sm" data-hour-filter="' + esc(hid) + '">' + esc(hr.title) + '</button>';
+        });
+        html += '</div>';
+      }
+
+      comb.hours.forEach((hr, idx) => {
+        const hid = 'byz-hr-' + idx;
+        html += '<section class="bd-hour" id="' + esc(hid) + '">';
+        html += '<div class="bd-hour-head">' + esc(hr.title) + '</div>';
+        hr.items.forEach((it) => {
+          if ('x' in it) html += renderReadingHtml(it);
+          else if (it.com) html += renderXrefBox('Bài đọc', it.com.t, it.com.l, '', '');
+          else if (it.ref) html += renderXrefBox(it.ref.h, it.ref.c, it.ref.l, it.ref.l, it.ref.h);
+          else if (it.n) html += '<p class="bd-note">' + esc(it.n) + '</p>';
+        });
+        html += '</section>';
+      });
+
+      html += '</article>';
+      viewer.innerHTML = html;
+      wireHourJumpBar(viewer);
+      await autoResolveXrefs(viewer, new Set(), 0);
+    } catch (err) {
+      viewer.innerHTML = '<p class="bd-empty" style="color:#A52A2A">Không tải được bài đọc: ' + esc(err.message) + '</p>';
     }
   }
 

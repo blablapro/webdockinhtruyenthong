@@ -397,27 +397,90 @@ def main():
                     new_it.append(it)
             d['it'] = new_it
 
+    # 4b. Gắn nhãn giờ kinh/loại bài ('s': 'ot' | 'hr6' | 'uev' | 'ap' | 'ev') cho từng bài đọc
+    for pid, pt, g in groups:
+        for d in g['days']:
+            did = d['id']
+            rank = d.get('r', '')
+            title = d.get('t', '')
+            gospel_indices = []
+            for idx_it, it in enumerate(d['it']):
+                if 'x' not in it:
+                    continue
+                hl = it.get('h', '').lower()
+                if 'evang' in hl or 'evan ' in hl:
+                    it['s'] = 'ev'
+                    gospel_indices.append(idx_it)
+                elif 'lời thư' in hl or 'thư chung' in hl or 'thư thứ' in hl or 'truyện các tông đồ' in hl or 'tông đồ' in hl:
+                    it['s'] = 'ap'
+                else:
+                    it['s'] = 'ot'
+            if did.startswith('p4_'):
+                for gi in gospel_indices:
+                    d['it'][gi]['s'] = 'uev'
+            elif did in ('p1_064', 'p2_040', 'p2_050') and len(gospel_indices) >= 2:
+                d['it'][gospel_indices[0]]['s'] = 'uev'
+            elif g['id'] == 'triodion' and len(d['it']) == 3 and all(it.get('s') == 'ot' for it in d['it']):
+                # Ngày thường Mùa Chay Cả (Thứ Hai–Thứ Sáu): bài 1 (Isaia) ở Giờ Thứ Sáu, 2 bài sau ở Kinh Chiều
+                d['it'][0]['s'] = 'hr6'
+            elif did.startswith('m') and len(gospel_indices) >= 2:
+                is_royal = 'Vương Giả' in title
+                is_multi_feast_lit = did.startswith('m09_d01_')
+                is_elev = any(k in rank for k in ('Đại Lễ', 'Canh Thức', 'Polyeleos'))
+                if not is_royal and not is_multi_feast_lit and (is_elev or any(it.get('s') == 'ot' for it in d['it'])):
+                    d['it'][gospel_indices[0]]['s'] = 'uev'
+
+    # 4c. Bổ sung 5 ngày Tuần 33 sau Hiện Xuống (cho những năm dư tuần sau Lễ Hiển Linh)
+    extra_w33 = []
+    scripts_dir = os.path.normpath(os.path.join(SRC, '..', '..', 'scripts'))
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    try:
+        import build_lectionary_db as B_ldb
+        import ccl_bible
+        import vi_core_dict as VD_byz
+        w33_specs = [
+            ('p3x_33_1', 'Thứ Hai Tuần Thứ Ba Mươi Ba Sau Lễ Hiện Xuống', 'I_Pet', 59, 'I_Pet_2:21-3:9', 'Mk', 54, 'Mk_12:13-17'),
+            ('p3x_33_2', 'Thứ Ba Tuần Thứ Ba Mươi Ba Sau Lễ Hiện Xuống', 'I_Pet', 60, 'I_Pet_3:10-22', 'Mk', 55, 'Mk_12:18-27'),
+            ('p3x_33_3', 'Thứ Tư Tuần Thứ Ba Mươi Ba Sau Lễ Hiện Xuống', 'I_Pet', 61, 'I_Pet_4:1-11', 'Mk', 56, 'Mk_12:28-37'),
+            ('p3x_33_4', 'Thứ Năm Tuần Thứ Ba Mươi Ba Sau Lễ Hiện Xuống', 'I_Pet', 62, 'I_Pet_4:12-5:5', 'Mk', 57, 'Mk_12:38-44'),
+            ('p3x_33_5', 'Thứ Sáu Tuần Thứ Ba Mươi Ba Sau Lễ Hiện Xuống', 'II_Pet', 64, 'II_Pet_1:1-10', 'Mk', 58, 'Mk_13:1-8'),
+        ]
+        for w_id, w_title, ab, az, ar, gb, gz, gr in w33_specs:
+            ra = B_ldb.build_bilingual_nt_reading(ab, az, override_vs=B_ldb.parse_ref_str(ar)[1])
+            rg = B_ldb.build_bilingual_nt_reading(gb, gz, override_vs=B_ldb.parse_ref_str(gr)[1])
+            va, _, _ = ccl_bible.extract_ccl_reading_text(ra)
+            vg, _, _ = ccl_bible.extract_ccl_reading_text(rg)
+            def _fmt_vi_para(txt):
+                txt = txt.strip()
+                if not txt: return ''
+                return '<span class="dropcap">%s</span>%s' % (esc(txt[0]), esc(txt[1:]))
+            ra_cit = re.sub(r'^Pericope \d+ \((.+)\)$', r'\1.', ra['cit_en'])
+            rg_cit = re.sub(r'^Pericope \d+ \((.+)\)$', r'\1.', rg['cit_en'])
+            extra_w33.append({
+                'id': w_id,
+                't': w_title,
+                'r': '',
+                'it': [
+                    {'h': VD_byz.translate_intro_vi(ra['intro_en']), 'c': VD_byz.translate_short_cit_vi(ra_cit.replace('--', '–')), 'x': _fmt_vi_para(va), 's': 'ap'},
+                    {'h': VD_byz.translate_intro_vi(rg['intro_en']), 'c': VD_byz.translate_short_cit_vi(rg_cit.replace('--', '–')), 'x': _fmt_vi_para(vg), 's': 'ev'},
+                ],
+            })
+    except Exception as ex:
+        print('Cảnh báo không trích được Tuần 33 bổ sung:', ex)
+
     # 5. Bản đồ lịch cho "Bài đọc ngày hôm nay"
-    # - triodion: 73 mục (p1_001 .. p1_073) -> ánh xạ offset từ Phục Sinh (-70 .. -1)
-    # - pentecostarion: 57 mục (p2_001 .. p2_057) -> offset 0 .. +56
-    # - pentecost: 217 mục (p3_001 .. p3_217) -> offset +57 .. +273
-    # - eothina: 11 mục (p4_001 .. p4_011)
-    # - menaion: MM-DD -> danh sách day_id
     cal = {
-        'triodion': [],
+        'triodion': {},
         'pentecostarion': [],
         'pentecost': [],
+        'extraWeek33': [d['id'] for d in extra_w33],
         'eothina': [],
         'menaion': {},
+        'movSpecial': {},
     }
     for pid, pt, g in groups:
         if g['id'] == 'triodion':
-            # ánh xạ từng ngày theo offset từ Phục Sinh
-            # tuần Phụng vụ: mục 0 = -70 (CN Thu Thuế & Phariseô)
-            # mục 1..63 = -69..-7 (9 tuần * 7 ngày: Hoang Đàng, Thịt, Phô-mai, Chay 1..6)
-            # mục 64..67 = -6..-3 (Thứ 2..5 Tuần Thánh)
-            # mục 68,69,70 = -2 (Thứ Sáu Tuần Thánh: 3 lễ/giờ)
-            # mục 71,72 = -1 (Thứ Bảy Tuần Thánh: 2 lễ/giờ)
             off_map = {}
             off_map[-70] = [g['days'][0]['id']]
             for idx in range(1, 64):
@@ -438,7 +501,36 @@ def main():
             for d in g['days']:
                 mm = re.match(r'm(\d\d)_d(\d\d)_', d['id'])
                 if mm:
-                    cal['menaion'].setdefault(mm.group(1) + '-' + mm.group(2), []).append(d['id'])
+                    mo, dy = mm.group(1), mm.group(2)
+                    if dy != '00':
+                        cal['menaion'].setdefault(mo + '-' + dy, []).append(d['id'])
+                    else:
+                        tl = d['t']
+                        key_map = [
+                            ('Thứ Bảy trước Lễ Suy Tôn', 'EXALT_SAT_PRE'),
+                            ('Chúa Nhựt trước Lễ Suy Tôn', 'EXALT_SUN_PRE'),
+                            ('Thứ Bảy sau Lễ Suy Tôn', 'EXALT_SAT_POST'),
+                            ('Chúa Nhựt sau Lễ Suy Tôn', 'EXALT_SUN_POST'),
+                            ('Công Đồng Chung Thứ Bảy', 'FATHERS_7TH'),
+                            ('Các Thánh Tổ Phụ', 'FOREFATHERS'),
+                            ('Thứ Bảy Trước Lễ Sinh Nhựt', 'NAT_SAT_PRE'),
+                            ('Chúa Nhựt Trước Lễ Sinh Nhựt', 'NAT_SUN_PRE'),
+                            ('Giờ Kinh Vương Giả và Đêm Vọng Lễ Sinh Nhựt', 'NAT_EVE'),
+                            ('Khi Đêm Vọng Lễ Sinh Nhựt Rơi Vào', 'NAT_EVE_WEEKEND'),
+                            ('Thứ Bảy Sau Lễ Sinh Nhựt', 'NAT_SAT_POST'),
+                            ('Chúa Nhựt Sau Lễ Sinh Nhựt', 'NAT_SUN_POST'),
+                            ('Thứ Bảy trước Lễ Hiển Linh', 'THEO_SAT_PRE'),
+                            ('Chúa Nhựt trước Lễ Hiển Linh', 'THEO_SUN_PRE'),
+                            ('Giờ Kinh Vương Giả và Đêm Vọng Lễ Hiển Linh', 'THEO_EVE'),
+                            ('Thánh Lễ Đêm Vọng Lễ Hiển Linh', 'THEO_EVE_LITURGY'),
+                            ('Thứ Bảy sau Lễ Hiển Linh', 'THEO_SAT_POST'),
+                            ('Chúa Nhựt sau Lễ Hiển Linh', 'THEO_SUN_POST'),
+                            ('Thượng Hải', 'ST_JOHN_SHANGHAI'),
+                        ]
+                        for needle, skey in key_map:
+                            if needle in tl:
+                                cal['movSpecial'][skey] = d['id']
+                                break
 
     # 6. Ghi JSON
     index_parts = collections.OrderedDict()
@@ -459,6 +551,11 @@ def main():
             total_bytes += sz
             total_days += 1
             total_read += sum(1 for x in d['it'] if 'x' in x)
+    for d in extra_w33:
+        sz = write_json(os.path.join(OUT, 'd', d['id'] + '.json'), d)
+        total_bytes += sz
+        total_days += 1
+        total_read += len(d['it'])
     isize = write_json(os.path.join(OUT, 'index.json'), {'parts': list(index_parts.values()), 'cal': cal})
     print('Dẫn chiếu ri hỏng:', bad_ri, '| com hỏng:', bad_com)
     print('TỔNG: %d ngày lễ, %d bài đọc, %.1f MB dữ liệu ngày, index %.1f KB' % (total_days, total_read, total_bytes / 1048576.0, isize / 1024.0))
