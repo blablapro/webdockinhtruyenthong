@@ -1,0 +1,437 @@
+/* Kiểu trình bày gọn gàng cho mục Bài đọc trong Phụng vụ — đồng bộ với style.css */
+
+.bd-wrap {
+  max-width: 740px;
+  margin: 0 auto 40px auto;
+}
+
+.bd-page-title {
+  font-size: 2em;
+  font-style: italic;
+  color: #A52A2A;
+  text-align: center;
+  margin: 0 auto 10px auto;
+}
+
+/* Thanh chọn ngày mảnh, không khung rườm rà */
+.bd-toolbar {
+  padding: 4px 0 12px 0;
+  border-bottom: 1px solid rgba(165, 42, 42, 0.25);
+  margin-bottom: 16px;
+}
+
+.bd-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.bd-btn {
+  padding: 5px 12px;
+  font-size: 1.05em;
+  line-height: 1.25;
+  font-family: "Crimson Pro", "Noto Serif", serif;
+  cursor: pointer;
+  border: 1px solid rgba(165, 42, 42, 0.65);
+  background-color: #fdf6e3;
+  color: #A52A2A;
+  border-radius: 5px;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.bd-btn:hover,
+.bd-btn.active {
+  background-color: #A52A2A;
+  color: #fdf6e3;
+}
+
+.bd-btn-sm {
+  padding: 4px 10px;
+  font-size: 0.98em;
+}
+
+.bd-date,
+.bd-search {
+  font-family: "Crimson Pro", "Noto Serif", serif;
+  font-size: 1em;
+  padding: 4px 8px;
+  border: 1px solid rgba(165, 42, 42, 0.55);
+  border-radius: 5px;
+  background-color: #fffdf7;
+  color: #222;
+}
+
+.bd-search {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 1.15em;
+  padding: 8px 12px;
+}
+
+.bd-cal-switch {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.bd-cal-switch .bd-btn {
+  font-weight: 600;
+}
+
+.bd-cal-info {
+  font-size: 1em;
+  color: #5a2b2b;
+  font-style: italic;
+  margin: 6px auto 0 auto;
+  text-align: center;
+  max-width: none;
+}
+
+.bd-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 8px 0 0 0;
+}
+
+/* Mục lục toàn niên mở ngay dưới thanh công cụ */
+.bd-catalog-inner {
+  margin-top: 12px;
+  padding: 12px 0 6px 0;
+  border-top: 1px dashed rgba(165, 42, 42, 0.25);
+}
+
+.bd-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+  justify-content: center;
+}
+
+.bd-browse-box {
+  margin-top: 8px;
+}
+
+.bd-group {
+  border-top: 1px solid rgba(165, 42, 42, 0.18);
+  padding: 4px 0;
+}
+
+.bd-group:last-child {
+  border-bottom: 1px solid rgba(165, 42, 42, 0.18);
+}
+
+.bd-group > summary {
+  font-size: 1.25em;
+  font-style: italic;
+  font-weight: 600;
+  color: #A52A2A;
+  text-align: left;
+  padding: 6px 4px;
+  cursor: pointer;
+}
+
+.bd-group > summary:hover {
+  color: #CD5C5C;
+}
+
+.bd-day-list {
+  list-style: none;
+  padding: 4px 0 8px 12px;
+  margin: 0;
+}
+
+.bd-day-list li {
+  margin: 3px 0;
+}
+
+.bd-day-link {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  border-left: 2px solid transparent;
+  padding: 4px 10px;
+  font-family: "Crimson Pro", "Noto Serif", serif;
+  font-size: 1.12em;
+  color: #2b1818;
+  cursor: pointer;
+  border-radius: 0 4px 4px 0;
+}
+
+.bd-day-link:hover,
+.bd-day-link.active {
+  border-left-color: #A52A2A;
+  background-color: rgba(165, 42, 42, 0.08);
+  color: #A52A2A;
+}
+
+.bd-day-rank {
+  display: block;
+  font-size: 0.85em;
+  font-style: italic;
+  color: #6b4b4b;
+}
+
+/* Hiển thị ngày lễ & các bài đọc */
+.bd-viewer {
+  margin-top: 6px;
+}
+
+.bd-day-card {
+  margin-bottom: 28px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(165, 42, 42, 0.25);
+}
+
+.bd-day-card:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.bd-day-tag {
+  text-align: center;
+  font-size: 0.96em;
+  letter-spacing: 0.03em;
+  color: #7d1f1f;
+  font-style: italic;
+  margin-bottom: 2px;
+}
+
+.bd-day-title {
+  font-size: 1.75em;
+  font-style: italic;
+  font-weight: bold;
+  color: #A52A2A;
+  text-align: center;
+  margin: 2px 0 4px 0;
+  line-height: 1.25;
+}
+
+.bd-day-meta {
+  text-align: center;
+  font-style: italic;
+  font-size: 1.08em;
+  color: #5a2b2b;
+  margin: 0 auto 12px auto;
+}
+
+.bd-commem {
+  font-size: 1.08em;
+  line-height: 1.45;
+  text-align: center;
+  max-width: 700px;
+  margin: 0 auto 14px auto;
+}
+
+/* Bộ lọc nhanh các giờ kinh */
+.bd-jumpbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin: 8px auto 14px auto;
+}
+
+.bd-hour {
+  margin: 12px auto 18px auto;
+  max-width: 700px;
+}
+
+.bd-hour-head {
+  font-size: 1.4em;
+  font-style: italic;
+  font-weight: bold;
+  color: #A52A2A;
+  text-align: center;
+  padding: 6px 0;
+  border-top: 1px solid rgba(165, 42, 42, 0.28);
+  border-bottom: 1px solid rgba(165, 42, 42, 0.28);
+  margin: 0 auto 14px auto;
+}
+
+.bd-nocturn {
+  font-size: 1.2em;
+  font-weight: bold;
+  color: #7d1f1f;
+  text-align: center;
+  margin: 18px auto 8px auto;
+}
+
+.bd-subhead {
+  font-size: 1.2em;
+  font-style: italic;
+  font-weight: bold;
+  color: #A52A2A;
+  text-align: center;
+  margin: 14px auto 6px auto;
+}
+
+.bd-reading {
+  max-width: 700px;
+  margin: 0 auto 18px auto;
+}
+
+.bd-read-head {
+  font-size: 1.45em;
+  font-weight: bold;
+  color: #A52A2A;
+  text-align: center;
+  margin: 10px auto 4px auto;
+  max-width: 700px;
+}
+
+.bd-read-intro {
+  font-size: 1.45em;
+  line-height: 1.45;
+  font-style: italic;
+  color: #3a2323;
+  text-align: justify;
+  text-indent: 2em;
+  margin: 0 auto 2px auto;
+  max-width: 700px;
+}
+
+.bd-read-cit {
+  font-size: 1.42em;
+  line-height: 1.4;
+  font-style: italic;
+  color: #A52A2A;
+  text-align: right;
+  margin: 0 auto 8px auto;
+  max-width: 700px;
+}
+
+.bd-read-from {
+  font-size: 0.98em;
+  font-style: italic;
+  color: #6b4b4b;
+  text-align: center;
+  margin: -2px 0 8px 0;
+}
+
+.bd-reading p.bd-para {
+  font-size: 1.48em;
+  line-height: 1.52;
+  text-align: justify;
+  max-width: 700px;
+  margin: 0 auto 0.25em auto;
+}
+
+.bd-reading p.bd-para.thut {
+  text-indent: 2em;
+}
+
+.bd-reading p.bd-para.has-dropcap {
+  min-height: 2.35em;
+}
+
+.bd-reading p.bd-para.giua {
+  text-align: center;
+  text-indent: 0;
+  margin-bottom: 0.3em;
+}
+
+.bd-crux {
+  font-style: normal;
+  color: #A52A2A;
+  margin-right: 4px;
+}
+
+/* Số câu Kinh Thánh nhỏ */
+sup.ayat {
+  font-size: 0.56em;
+  color: #A52A2A;
+  font-weight: 600;
+  margin-right: 2px;
+  vertical-align: super;
+  line-height: 0;
+}
+
+body.hide-ayat sup.ayat {
+  display: none;
+}
+
+/* Dẫn chiếu nạp nguyên bản — liền mạch cùng định dạng chung */
+.bd-xref-box {
+  max-width: 700px;
+  margin: 8px auto 14px auto;
+  padding: 0;
+}
+
+.bd-xref-head {
+  font-size: 1.05em;
+  line-height: 1.4;
+  text-align: center;
+  font-style: italic;
+  color: #6b4b4b;
+  margin-bottom: 6px;
+}
+
+.bd-xref-head a {
+  color: #6b4b4b;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  margin-bottom: 0;
+}
+
+.bd-xref-head a:hover {
+  color: #A52A2A;
+}
+
+.bd-xref-body {
+  margin-top: 4px;
+}
+
+.bd-note {
+  max-width: 700px;
+  margin: 8px auto 12px auto;
+  font-size: 1.08em;
+  font-style: italic;
+  color: #553b3b;
+  text-align: justify;
+}
+
+.bd-footer-nav {
+  margin-top: 28px;
+}
+
+.bd-empty {
+  text-align: center;
+  font-style: italic;
+  font-size: 1.15em;
+  color: #6b4b4b;
+  margin: 14px auto;
+}
+
+@media (max-width: 640px) {
+  body {
+    margin: 12px;
+  }
+  .bd-page-title {
+    font-size: 1.65em;
+    margin-bottom: 8px;
+  }
+  .bd-day-title {
+    font-size: 1.48em;
+  }
+  .bd-reading p.bd-para,
+  .bd-read-intro,
+  .bd-read-cit {
+    font-size: 1.24em;
+  }
+  .bd-read-head {
+    font-size: 1.3em;
+  }
+  .bd-hour-head {
+    font-size: 1.25em;
+  }
+}

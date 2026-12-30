@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bài đọc trong Phụng vụ — Lễ phép thành Rôma</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,200..900;1,200..900&family=Noto+Serif:ital,wght@0,100..900;1,100..900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="baidoc.css">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+</head>
+<body id="dinhvaocanhtren" class="hide-ayat" data-rite="roma">
+    <div class="bd-wrap">
+        <h1 class="bd-page-title">Lễ phép thành Rôma</h1>
+
+        <div class="bd-toolbar">
+            <div class="bd-controls">
+                <button type="button" id="bd-prev-day" class="bd-btn bd-btn-sm" title="Ngày trước">◀</button>
+                <input type="date" id="bd-date-input" class="bd-date" aria-label="Chọn ngày">
+                <button type="button" id="bd-next-day" class="bd-btn bd-btn-sm" title="Ngày sau">▶</button>
+                <button type="button" id="bd-today-btn" class="bd-btn bd-btn-sm">Hôm nay</button>
+                <button type="button" id="bd-catalog-btn" class="bd-btn bd-btn-sm">Mục lục</button>
+                <button type="button" id="bd-toggle-ayat" class="bd-btn bd-btn-sm">Số câu</button>
+            </div>
+            <div id="bd-catalog-panel" class="bd-catalog-inner" hidden>
+                <input type="search" id="bd-search-input" class="bd-search" placeholder="Tìm tên lễ, tên Thánh, ngày tháng…">
+                <div id="bd-part-tabs" class="bd-tabs"></div>
+                <div id="bd-browse-list" class="bd-browse-box"></div>
+            </div>
+            <div id="bd-today-pills" class="bd-pills" hidden></div>
+        </div>
+
+        <div id="bd-viewer" class="bd-viewer"></div>
+
+        <div class="bd-footer-nav">
+            <h1 class="main-title"><a href="baidocindex.html">Bài đọc trong Phụng vụ</a></h1>
+            <h1 class="main-title"><a href="javascript:void(0);" onclick="history.back(); return false;">Trang trước</a></h1>
+            <h1 class="main-title"><a href="index.html">Về lại Trang Chủ</a></h1>
+        </div>
+    </div>
+    <script src="baidoc.js"></script>
+</body>
+</html>
