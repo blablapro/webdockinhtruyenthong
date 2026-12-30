@@ -509,19 +509,16 @@ if __name__ == '__main__':
         ('kinhlatinhviet.html', 'Các kinh cần biết Latinh - Việt', 'Các kinh cần biết Latinh - Việt', 281, 412, 'details', False),
         ('chantbinhcalatinh.html', 'Các bài hát Bình ca Latinh cần biết', 'Các bài hát Bình ca Latinh cần biết', 2482, 2561, 'flat', False),
         ('kinhducba.html', 'Kinh về Đức Bà', 'Kinh ngợi khen Đức Bà<br>và kinh hát các lễ Đức Bà', 6427, 7132, 'details', True),
-        ('nghithucthanhle.html', 'Kinh dâng lễ và nghi thức Thánh lễ Misa', 'Kinh dâng lễ và<br>nghi thức Thánh lễ Misa', 7596, 8901, 'flat', False),
-        ('kinhbosung.html', 'Các kinh bổ sung', 'Các kinh bổ sung', 8902, 10096, 'details', True),
+        ('nghithucthanhle.html', 'Kinh xem lễ Missa', 'Kinh xem lễ Missa', 7596, 8987, 'flat', False),
+        ('kinhbosung.html', 'Các kinh bổ sung', 'Các kinh bổ sung', 9470, 10096, 'details', True),
         ('kinhcauhon.html', 'Kinh Cầu hồn', 'Kinh Cầu hồn', 10098, 10494, 'details', True),
     ]
     GENERATED.update(p[0] for p in PAGES)
     corpus = build_corpus()
     # cac kinh da co trong du an (theo ten) -> chi giu cac kinh moi
     ONLY = {'kinhbosung.html': {
-        'Kinh Lạy ơn Đức Chúa Giêsu nhân thay', 'Kinh Lạy Chúa Chúa định cho tôi',
-        'Kinh dọn mình chịu lễ', 'Kinh cám ơn chịu lễ', 'Kinh Săngti', 'Kinh Chịu lễ thiêng liêng',
-        'Kinh Ớ linh hồn Chúa Kitô', 'Kinh ca vịnh ba Thánh Trẻ', 'Kinh Cầu ban sáng', 'Kinh Cầu ban tối',
-        'Kinh Cám Tạ Đức Chúa Giêsu', 'Kinh Cám Tạ Đức Bà', 'Kinh Dâng bảy lời cầu', 'Kinh Cầu xin',
-        'Kinh Thánh Mẫu ân tứ', 'Kinh Hồng ân', 'Kinh A rất Thánh Giá', 'Kinh Dâng hạt', 'Kinh Dấu đanh'}}
+        'Kinh Cầu ban sáng', 'Kinh Cầu ban tối',
+        'Kinh Hồng ân', 'Kinh A rất Thánh Giá', 'Kinh Dâng hạt', 'Kinh Dấu đanh'}}
     GENERATED.update(p[0] for p in PAGES)
     for fn, title, h1, a, b, mode, dedupe in PAGES:
         secs = split_sections(a, b)
@@ -560,7 +557,7 @@ if __name__ == '__main__':
         body, chant = build_body(secs, 'flat', '', False, page=fn)
         write_page(fn, 'Văn Côi thánh nguyệt tán tụng thi ca', h1, body, chant)
 
-    # Cac kinh Cau moi -> prayers/*.html (nap bang napKinhVao)
+    # Cac kinh Cau moi + 5 kinh Phan rieng Chu nhat -> prayers/*.html (nap bang napKinhVao)
     LIT = [('Kinh cầu Đức Chúa Giêsu Hài Đồng', 'Kinh Cầu Đức Chúa Giêsu Hài Đồng'),
            ('Kinh cầu Mình Thánh Chúa', 'Kinh Cầu Mình Thánh Chúa'),
            ('Kinh cầu Chữ', 'Kinh Cầu Chữ'),
@@ -569,7 +566,9 @@ if __name__ == '__main__':
            ('Kinh cầu Trái tim rất thánh Đức Bà', 'Kinh Cầu Trái tim rất thánh Đức Bà'),
            ('Kinh cầu Các thánh Thiên Thần', 'Kinh Cầu các thánh Thiên Thần'),
            ('Kinh cầu Ông thánh Phanxicô Xavie', 'Kinh Cầu ông thánh Phanxicô Xaviê')]
-    allc = split_sections(3480, 6425)
+    allc = split_sections(3480, 6425) + split_sections(9949, 10005)
+    LIT += [(x, x) for x in ('Kinh Cám Tạ Đức Chúa Giêsu', 'Kinh Cám Tạ Đức Bà',
+                              'Kinh Dâng bảy lời cầu', 'Kinh Cầu xin', 'Kinh Thánh Mẫu ân tứ')]
     for src, name in LIT:
         found = [s for s in allc if s[0] == 'sub' and norm_title(s[1]) == src]
         assert found, src
