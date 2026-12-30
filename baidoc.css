@@ -294,6 +294,13 @@
   max-width: 700px;
 }
 
+.bd-src-tag {
+  font-size: 0.72em;
+  font-weight: normal;
+  font-style: italic;
+  color: #6b4b4b;
+}
+
 .bd-read-intro {
   font-size: 1.45em;
   line-height: 1.45;
