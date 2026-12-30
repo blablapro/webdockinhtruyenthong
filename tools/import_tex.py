@@ -444,17 +444,7 @@ if __name__ == '__main__':
     PAGES += [
         ('rosagioithieu.html', 'Về chuỗi và phép lần hạt Mân côi', 'Về chuỗi Môi Khôi và phép lần hạt Mân côi', 182, 279, 'flat', False),
         ('kinhlatinhviet.html', 'Các kinh cần biết Latinh - Việt', 'Các kinh cần biết Latinh - Việt', 281, 412, 'details', False),
-        ('rosangamtatkegiang.html', 'Phép lần hạt ngắm tắt dòng Kẻ Giảng', 'Phép lần hạt ngắm tắt dòng Kẻ Giảng', 972, 1035, 'flat', False),
-        ('rosangamtatvinhlong.html', 'Phép lần hột gẫm tắt địa phận Vĩnh Long', 'Phép lần hột gẫm tắt địa phận Vĩnh Long', 1037, 1127, 'flat', False),
-        ('rosalangsa.html', 'Các lời nguyện lần hạt bởi tiếng Langsa mà ra', 'Các lời nguyện lần hạt bởi tiếng Langsa mà ra', 1129, 1226, 'flat', False),
-        ('rosangamtungcau.html', 'Phép lần hạt Mân côi ngắm từng câu', 'Phép lần hạt Mân côi ngắm từng câu', 1228, 1684, 'flat', False),
-        ('rosachaule.html', 'Một phương pháp chầu lễ bằng cách lần hạt Mân Côi', 'Một phương pháp chầu lễ<br>bằng cách lần hạt Mân Côi', 1686, 1758, 'flat', False),
-        ('rosaevang.html', 'Phép lần hạt ngắm bằng sách Evang', 'Phép lần hạt ngắm bằng sách Evang', 1760, 2095, 'flat', False),
-        ('rosangamtatvui.html', 'Phép ngắm tắt - mùa Vui', 'Phép ngắm tắt - mùa Vui', 2102, 2226, 'flat', False),
-        ('rosangamtatthuong.html', 'Phép ngắm tắt - mùa Thương', 'Phép ngắm tắt - mùa Thương', 2227, 2355, 'flat', False),
-        ('rosangamtatmung.html', 'Phép ngắm tắt - mùa Mừng', 'Phép ngắm tắt - mùa Mừng', 2356, 2480, 'flat', False),
         ('chantbinhcalatinh.html', 'Các bài hát Bình ca Latinh cần biết', 'Các bài hát Bình ca Latinh cần biết', 2482, 2561, 'flat', False),
-        ('rosabinhca.html', 'Phép lần hạt ngắm bằng Bình ca Latinh', 'Phép lần hạt ngắm bằng Bình ca Latinh', 2563, 3479, 'flat', False),
         ('kinhducba.html', 'Kinh về Đức Bà', 'Kinh ngợi khen Đức Bà<br>và kinh hát các lễ Đức Bà', 6427, 7132, 'details', True),
         ('nghithucthanhle.html', 'Kinh dâng lễ và nghi thức Thánh lễ Misa', 'Kinh dâng lễ và<br>nghi thức Thánh lễ Misa', 7596, 8901, 'flat', False),
         ('kinhbosung.html', 'Các kinh bổ sung', 'Các kinh bổ sung', 8902, 10096, 'details', True),
@@ -469,7 +459,6 @@ if __name__ == '__main__':
         'Kinh Ớ linh hồn Chúa Kitô', 'Kinh ca vịnh ba Thánh Trẻ', 'Kinh Cầu ban sáng', 'Kinh Cầu ban tối',
         'Kinh Cám Tạ Đức Chúa Giêsu', 'Kinh Cám Tạ Đức Bà', 'Kinh Dâng bảy lời cầu', 'Kinh Cầu xin',
         'Kinh Thánh Mẫu ân tứ', 'Kinh Hồng ân', 'Kinh A rất Thánh Giá', 'Kinh Dâng hạt', 'Kinh Dấu đanh'}}
-    PAGES.append(('rosangamtat.html', 'Phép ngắm tắt', 'Phép ngắm tắt', 2102, 2480, 'flat', False))
     GENERATED.update(p[0] for p in PAGES)
     for fn, title, h1, a, b, mode, dedupe in PAGES:
         secs = split_sections(a, b)
