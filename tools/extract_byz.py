@@ -283,14 +283,14 @@ def parse_file(path, mode):
             if lb.startswith('ri:'):
                 last_ri = lb
             elif lb.startswith('com:'):
-                pending_com_label = lb
+                pending_com_label = lb.replace(':', '_')
         elif name == 'begin{center}':
             e = t.find('\\end{center}', j)
             blk = t[j:e]
             j = e + len('\\end{center}')
             mp = re.search(r'\\pageref\{([^}]+)\}', blk)
             if mp and cur_day is not None:
-                target = mp.group(1).strip()
+                target = mp.group(1).strip().replace(':', '_')
                 txt = plain(re.sub(r'\([^)]*\\pageref\{[^}]+\}[^)]*\)', '', blk))
                 txt = re.sub(r'\s+([.,;:])', r'\1', txt).strip()
                 cur_day['it'].append({'com': {'t': txt or 'Xem Lễ Chung', 'l': target}})
@@ -365,7 +365,7 @@ def main():
             for it in d['it']:
                 if it.get('l') and 'x' in it:
                     ri_map[it['l']] = {'d': d['id'], 'dt': d['t'], 'h': it['h'], 'c': it['c'], 'x': it['x']}
-            if d['id'].startswith('com:'):
+            if d['id'].startswith('com_'):
                 com_map[d['id']] = d
 
     # 4. Giải quyết colxrefvi bằng nội dung bài đọc + ghi chú nguồn; kiểm tra com:
