@@ -2183,16 +2183,28 @@
     }
   }
 
+  function safeCancelSynth() {
+    if (!('speechSynthesis' in window)) return false;
+    const s = window.speechSynthesis;
+    if (s.speaking || s.pending || s.paused) {
+      try { s.cancel(); } catch (_) {}
+      return true;
+    }
+    return false;
+  }
+
   function stopTts() {
     ttsState.runId++;
     ttsState.playing = false;
     ttsState.paused = false;
     ttsState.activeUtterance = null;
-    if ('speechSynthesis' in window) {
-      try { window.speechSynthesis.cancel(); } catch (_) {}
-    }
+    safeCancelSynth();
     clearTtsHighlight();
     updateTtsUi();
+  }
+
+  function isViVoice(v) {
+    return !!(v && (/^vi([-_]|$)/i.test(v.lang || '') || /viet/i.test(v.name || '')));
   }
 
   function pickViVoice() {
@@ -2203,14 +2215,17 @@
       const match = voices.find((v) => v.voiceURI === sel.value || v.name === sel.value);
       if (match) return match;
     }
-    return voices.find((v) => /^vi\b/i.test(v.lang)) || voices.find((v) => /viet/i.test(v.name)) || null;
+    const viVoices = voices.filter(isViVoice);
+    if (!viVoices.length) return null;
+    // Ưu tiên giọng nội bộ (localService) trên điện thoại để không bị lỗi mạng/im tiếng
+    return viVoices.find((v) => v.localService) || viVoices[0];
   }
 
   function populateTtsVoices() {
     if (RITE !== 'roma' || !('speechSynthesis' in window)) return;
     const sel = $('bd-tts-voice');
     if (!sel) return;
-    const voices = (window.speechSynthesis.getVoices() || []).filter((v) => /^vi\b/i.test(v.lang) || /viet/i.test(v.name));
+    const voices = (window.speechSynthesis.getVoices() || []).filter(isViVoice);
     if (voices.length <= 1) {
       sel.hidden = true;
       return;
@@ -2230,7 +2245,7 @@
   function haltTtsWithNotice(msg) {
     ttsState.paused = true;
     ttsState.activeUtterance = null;
-    try { window.speechSynthesis.cancel(); } catch (_) {}
+    safeCancelSynth();
     if (ttsState.blocks.length) {
       ttsState.blockIdx = 0;
       ttsState.chunkIdx = 0;
@@ -2279,7 +2294,7 @@
           return;
         }
         if (ttsState.consecFastEnds >= 2) {
-          haltTtsWithNotice('Trình duyệt hiện chưa có giọng đọc hoạt động. Hãy mở trên Microsoft Edge hoặc Chrome có bật giọng Tiếng Việt.');
+          haltTtsWithNotice('Trình duyệt chưa phát được tiếng. Trên điện thoại: kiểm tra âm lượng Đa phương tiện và vào Cài đặt → Chuyển văn bản thành giọng nói để tải Tiếng Việt.');
           return;
         }
       } else {
@@ -2322,6 +2337,38 @@
     window.speechSynthesis.speak(utt);
   }
 
+  function jumpTtsTo(targetBlock, targetChunk) {
+    const myRunId = ++ttsState.runId;
+    const canceled = safeCancelSynth();
+    ttsState.paused = false;
+    ttsState.consecErrs = 0;
+    ttsState.consecFastEnds = 0;
+    ttsState.blockIdx = Math.max(0, Math.min(targetBlock, ttsState.blocks.length - 1));
+    ttsState.chunkIdx = targetChunk || 0;
+    if (canceled) {
+      setTimeout(() => speakCurrentChunk(myRunId), 60);
+    } else {
+      speakCurrentChunk(myRunId);
+    }
+  }
+
+  function pauseOrResumeTts() {
+    if (!ttsState.playing) return;
+    if (ttsState.paused) {
+      ttsState.paused = false;
+      ttsState.consecErrs = 0;
+      ttsState.consecFastEnds = 0;
+      const myRunId = ++ttsState.runId;
+      speakCurrentChunk(myRunId);
+    } else {
+      ttsState.runId++;
+      ttsState.paused = true;
+      ttsState.activeUtterance = null;
+      safeCancelSynth();
+      updateTtsUi();
+    }
+  }
+
   function startRomaTts(fromBlockIdx) {
     if (!('speechSynthesis' in window)) {
       alert('Trình duyệt của bạn chưa hỗ trợ đọc văn bản tự động (Web Speech API).');
@@ -2330,7 +2377,9 @@
     const viewer = $('bd-viewer');
     const blocks = buildRomaSpeechBlocks(viewer);
     if (!blocks.length) return;
-    stopTts();
+    const wasActive = ttsState.playing;
+    const canceled = safeCancelSynth();
+    ttsState.runId++;
     ttsState.blocks = blocks;
     ttsState.blockIdx = Math.max(0, Math.min(fromBlockIdx || 0, blocks.length - 1));
     ttsState.chunkIdx = 0;
@@ -2339,8 +2388,12 @@
     ttsState.triedDefaultVoice = false;
     ttsState.playing = true;
     ttsState.paused = false;
-    const myRunId = ++ttsState.runId;
-    speakCurrentChunk(myRunId);
+    const myRunId = ttsState.runId;
+    if (wasActive && canceled) {
+      setTimeout(() => speakCurrentChunk(myRunId), 60);
+    } else {
+      speakCurrentChunk(myRunId);
+    }
   }
 
   function initRomaTts() {
@@ -2356,75 +2409,34 @@
     playBtn.addEventListener('click', () => {
       if (!ttsState.playing) {
         startRomaTts(0);
-      } else if (ttsState.paused) {
-        ttsState.paused = false;
-        window.speechSynthesis.resume();
-        updateTtsUi();
       } else {
-        ttsState.paused = true;
-        window.speechSynthesis.pause();
-        updateTtsUi();
+        pauseOrResumeTts();
       }
     });
 
-    $('bd-tts-pause').addEventListener('click', () => {
-      if (!ttsState.playing) return;
-      if (ttsState.paused) {
-        ttsState.paused = false;
-        window.speechSynthesis.resume();
-      } else {
-        ttsState.paused = true;
-        window.speechSynthesis.pause();
-      }
-      updateTtsUi();
-    });
+    $('bd-tts-pause').addEventListener('click', pauseOrResumeTts);
 
     $('bd-tts-prev').addEventListener('click', () => {
       if (!ttsState.playing || ttsState.blockIdx <= 0) return;
-      const target = ttsState.blockIdx - 1;
-      ttsState.runId++;
-      try { window.speechSynthesis.cancel(); } catch (_) {}
-      ttsState.paused = false;
-      ttsState.blockIdx = target;
-      ttsState.chunkIdx = 0;
-      speakCurrentChunk(ttsState.runId);
+      jumpTtsTo(ttsState.blockIdx - 1, 0);
     });
 
     $('bd-tts-next').addEventListener('click', () => {
       if (!ttsState.playing || ttsState.blockIdx >= ttsState.blocks.length - 1) return;
-      const target = ttsState.blockIdx + 1;
-      ttsState.runId++;
-      try { window.speechSynthesis.cancel(); } catch (_) {}
-      ttsState.paused = false;
-      ttsState.blockIdx = target;
-      ttsState.chunkIdx = 0;
-      speakCurrentChunk(ttsState.runId);
+      jumpTtsTo(ttsState.blockIdx + 1, 0);
     });
 
     $('bd-tts-stop').addEventListener('click', stopTts);
 
     $('bd-tts-rate').addEventListener('change', () => {
       if (!ttsState.playing) return;
-      const r = ttsState.blockIdx;
-      const c = ttsState.chunkIdx;
-      ttsState.runId++;
-      try { window.speechSynthesis.cancel(); } catch (_) {}
-      ttsState.paused = false;
-      ttsState.blockIdx = r;
-      ttsState.chunkIdx = c;
-      speakCurrentChunk(ttsState.runId);
+      jumpTtsTo(ttsState.blockIdx, ttsState.chunkIdx);
     });
 
     $('bd-tts-voice').addEventListener('change', () => {
       if (!ttsState.playing) return;
-      const r = ttsState.blockIdx;
-      const c = ttsState.chunkIdx;
-      ttsState.runId++;
-      try { window.speechSynthesis.cancel(); } catch (_) {}
-      ttsState.paused = false;
-      ttsState.blockIdx = r;
-      ttsState.chunkIdx = c;
-      speakCurrentChunk(ttsState.runId);
+      ttsState.triedDefaultVoice = false;
+      jumpTtsTo(ttsState.blockIdx, ttsState.chunkIdx);
     });
 
     window.addEventListener('beforeunload', stopTts);
