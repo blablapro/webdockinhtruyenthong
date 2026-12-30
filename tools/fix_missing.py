@@ -14,9 +14,8 @@ for src, name in [('Kinh cầu chịu nạn', 'Kinh Cầu chịu nạn'),
                   ('Kinh cầu các Thánh', 'Kinh Cầu các thánh')]:
     f = [s for s in allc if s[0] == 'sub' and T.norm_title(s[1]) == src]
     assert f, src
-    h, _ = T.to_html(f[0][2])
+    h, _ = T.to_html(f[0][2], chunks_mode='right', drop_oremus=True)
     p = os.path.join(ROOT, 'prayers', name + '.html')
-    assert not os.path.exists(p), p
     open(p, 'w', encoding='utf-8', newline='\n').write(h + '\n')
     print('GHI', p, len(h))
 

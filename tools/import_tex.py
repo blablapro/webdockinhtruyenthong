@@ -70,7 +70,7 @@ def esc(t):
     return html.escape(t, quote=False)
 
 
-def inl(s):
+def inl(s, chunks_mode='both', drop_oremus=False):
     """TeX -> danh sach token: ('t',html) ('par',) ('skip',) ('chant',gabc,annot,dropcap) ('ital',bool) ('center',bool)"""
     out = []
     i = 0
@@ -104,20 +104,20 @@ def inl(s):
                 a, i = read_group(s, skip_ws(s, i))
                 b, i = read_group(s, skip_ws(s, i))
                 buf.append('<span class="dropcap">%s</span>%s' % (esc(a), ''.join(
-                    t[1] for t in inl(b) if t[0] == 't')))
+                    t[1] for t in inl(b, chunks_mode, drop_oremus) if t[0] == 't')))
             elif name in ('rubricstext', 'bibref', 'cantussub'):
                 a, i = read_group(s, skip_ws(s, i))
-                inner = ''.join(t[1] if t[0] == 't' else ' ' for t in inl(a))
+                inner = ''.join(t[1] if t[0] == 't' else ' ' for t in inl(a, chunks_mode, drop_oremus))
                 buf.append('<span class="do nghieng">%s</span>' % inner)
             elif name in ('textbf',):
                 a, i = read_group(s, skip_ws(s, i))
-                buf.append('<b>%s</b>' % ''.join(t[1] for t in inl(a) if t[0] == 't'))
+                buf.append('<b>%s</b>' % ''.join(t[1] for t in inl(a, chunks_mode, drop_oremus) if t[0] == 't'))
             elif name in ('textit', 'emph'):
                 a, i = read_group(s, skip_ws(s, i))
-                buf.append('<i>%s</i>' % ''.join(t[1] for t in inl(a) if t[0] == 't'))
+                buf.append('<i>%s</i>' % ''.join(t[1] for t in inl(a, chunks_mode, drop_oremus) if t[0] == 't'))
             elif name == 'textsc':
                 a, i = read_group(s, skip_ws(s, i))
-                flush(); out.extend(inl(a))
+                flush(); out.extend(inl(a, chunks_mode, drop_oremus))
             elif name == 'dots':
                 buf.append('…')
             elif name == 'par':
@@ -129,20 +129,27 @@ def inl(s):
                 flush(); out.append(('par',)); buf.append('<span class="do">℣.</span> ')
                 out.append(('resp',))
             elif name == 'oremus':
-                flush(); out.append(('par',)); buf.append('<span class="do nghieng">Orémus.</span>')
-                flush(); out.append(('par',))
+                if not drop_oremus:
+                    flush(); out.append(('par',)); buf.append('<span class="do nghieng">Orémus.</span>')
+                    flush(); out.append(('par',))
             elif name == 'chunks':
                 a, i = read_group(s, skip_ws(s, i))
                 b, i = read_group(s, skip_ws(s, i))
                 flush()
-                out.append(('par',)); out.append(('ital', True))
-                out.extend(inl(a))
-                out.append(('par',)); out.append(('ital', False))
-                out.extend(inl(b))
-                out.append(('par',))
+                if chunks_mode == 'both':
+                    out.append(('par',)); out.append(('ital', True))
+                    out.extend(inl(a, chunks_mode, drop_oremus))
+                    out.append(('par',)); out.append(('ital', False))
+                    out.extend(inl(b, chunks_mode, drop_oremus))
+                    out.append(('par',))
+                else:
+                    picked = a if chunks_mode == 'left' else b
+                    out.append(('par',))
+                    out.extend(inl(picked, chunks_mode, drop_oremus))
+                    out.append(('par',))
             elif name in ('gregocol', 'gregosinglecol'):
                 a, i = read_group(s, skip_ws(s, i))
-                flush(); out.append(('par',)); out.extend(inl(a)); out.append(('par',))
+                flush(); out.append(('par',)); out.extend(inl(a, chunks_mode, drop_oremus)); out.append(('par',))
             elif name == 'gregoannotate':
                 a, i = read_group(s, skip_ws(s, i))
                 flush(); out.append(('annot', a.strip()))
@@ -262,8 +269,11 @@ def render(tokens):
     return out, has_chant[0]
 
 
-def to_html(texsrc):
-    return render(inl(texsrc))
+def to_html(texsrc, chunks_mode='both', drop_oremus=False, join_prose=False):
+    h, ch = render(inl(texsrc, chunks_mode=chunks_mode, drop_oremus=drop_oremus))
+    if join_prose:
+        h = re.sub(r'</p>\n<p>', ' ', h)
+    return h, ch
 
 
 def plain(htmltext):
@@ -446,7 +456,6 @@ if __name__ == '__main__':
         ('chantbinhcalatinh.html', 'Các bài hát Bình ca Latinh cần biết', 'Các bài hát Bình ca Latinh cần biết', 2482, 2561, 'flat', False),
         ('rosabinhca.html', 'Phép lần hạt ngắm bằng Bình ca Latinh', 'Phép lần hạt ngắm bằng Bình ca Latinh', 2563, 3479, 'flat', False),
         ('kinhducba.html', 'Kinh về Đức Bà', 'Kinh ngợi khen Đức Bà<br>và kinh hát các lễ Đức Bà', 6427, 7132, 'details', True),
-        ('kinhbancu.html', 'Các bản kinh cổ', 'Các bản kinh cổ', 7133, 7595, 'details', False),
         ('nghithucthanhle.html', 'Kinh dâng lễ và nghi thức Thánh lễ Misa', 'Kinh dâng lễ và<br>nghi thức Thánh lễ Misa', 7596, 8901, 'flat', False),
         ('kinhbosung.html', 'Các kinh bổ sung', 'Các kinh bổ sung', 8902, 10096, 'details', True),
         ('kinhcauhon.html', 'Kinh Cầu hồn', 'Kinh Cầu hồn', 10098, 10494, 'details', True),
@@ -470,6 +479,24 @@ if __name__ == '__main__':
         if chant and mode == 'details':
             body, chant = build_body(secs, 'flat', corpus, dedupe, only_titles=only, page=fn)
         write_page(fn, title, h1, body, chant)
+
+    # Cac ban kinh co -> 4 muc rieng biet
+    bancu_parts = []
+    for title, a, b, col in [
+            ('Bản kinh dòng Tên', 7134, 7363, 'left'),
+            ('Bản kinh chữ Nho', 7134, 7363, 'right'),
+            ('Bản kinh Đàng trong cũ', 7365, 7595, 'left'),
+            ('Bản kinh tiếng Ănglê', 7365, 7595, 'right')]:
+        bancu_parts.append('    <h1 class="main-title">%s</h1>' % title)
+        for kind, stitle, tex in split_sections(a, b):
+            if kind != 'sub':
+                continue
+            h, _ = to_html(tex, chunks_mode=col, join_prose=True)
+            bancu_parts.append('    <details>\n    <summary class="prayer-title">%s</summary>' % esc(norm_title(stitle)))
+            if h.strip():
+                bancu_parts.append(h)
+            bancu_parts.append('    </details>')
+    write_page('kinhbancu.html', 'Các bản kinh cổ', 'Các bản kinh cổ', '\n'.join(bancu_parts), False)
 
     # Van Coi thanh nguyet tan tung thi ca -> 4 trang (hien dang rong)
     for fn, h1, a, b in [
