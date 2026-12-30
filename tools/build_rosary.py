@@ -211,7 +211,9 @@ def simple_seasons_from_tex(a, b, myst_pat, season_titles=SEASON_TITLES_VI):
 
 
 # 2. Xay dung 7 phuong phap
-def build_7_methods(prayers_vi):
+def build_7_methods(lang_prayers):
+    prayers_vi = lang_prayers['annam']
+    prayers_la = lang_prayers['latinh']
     # (1) Ke Giang
     s1 = simple_seasons_from_tex(972, 1035, r'\\rubricstext\{Thứ [^}]+\}')
     emit_rosary_pages('rosangamtatkegiang', 'Phép lần hạt ngắm tắt dòng Kẻ Giảng',
@@ -279,27 +281,30 @@ def build_7_methods(prayers_vi):
     emit_rosary_pages('rosachaule', 'Một phương pháp chầu lễ bằng cách lần hạt Mân Côi',
                       'Một phương pháp chầu lễ<br>bằng cách lần hạt Mân Côi', s5, prayers_vi, intro_html=intro5_h)
 
-    # (6) Evang (1760-2095)
+    # (6) Evang (1760-2095) -> tach thanh Evang Annam va Evang Latinh
     ev_tex = T.seg(1760, 2095)
     ev_tex = re.sub(r'\\begin\{center\}\s*(\\vspace\*?\{[^}]*\})?\s*(\\missasubsection\{[^{}]*\})\s*\\end\{center\}',
                     r'\2', ev_tex)
-    ev_secs = [s for s in T.split_sections_str(ev_tex) if s[0] == 'sub'] if hasattr(T, 'split_sections_str') else None
-    # Dung split tructiep tren ev_tex
     pos = [(m.start(), m.end(), m.group(1)) for m in re.finditer(r'\\missasubsection\{([^{}]*)\}', ev_tex)]
     ev_items = [(pos[i][2], ev_tex[pos[i][1]:(pos[i + 1][0] if i + 1 < len(pos) else len(ev_tex))]) for i in range(len(pos))]
-    # gom theo 3 mua: index 0 (Vui) + 5 su, index 6 (Thuong) + 5 su, index 12 (Mung) + 5 su
     assert len(ev_items) == 18, len(ev_items)
-    s6 = []
-    for idx, (slug, label, h2) in enumerate(SEASON_TITLES_VI):
-        base = idx * 6
-        myst_hs = []
-        for k in range(1, 6):
-            stitle, stex = ev_items[base + k]
-            bh, _ = T.to_html(stex)
-            myst_hs.append('    <h2 class="prayer-title">%s</h2>\n%s' % (T.esc(T.norm_title(stitle)), bh))
-        s6.append({'slug': slug, 'label': label, 'h2': h2, 'mysteries': myst_hs})
-    emit_rosary_pages('rosaevang', 'Phép lần hạt ngắm bằng sách Evang',
-                      'Phép lần hạt ngắm bằng sách Evang', s6, prayers_vi)
+    for lang_key, pfx, title, s_titles, prs in [
+            ('right', 'rosaevangannam', 'Phép lần hạt ngắm bằng sách Evang Annam', SEASON_TITLES_VI, prayers_vi),
+            ('left', 'rosaevanglatinh', 'Phép lần hạt ngắm bằng sách Evang Latinh', [
+                ('vui', 'mùa Vui', 'Mystéria Gaudiósa'),
+                ('thuong', 'mùa Thương', 'Mystéria Dolorósa'),
+                ('mung', 'mùa Mừng', 'Mystéria Gloriósa'),
+            ], prayers_la)]:
+        s6 = []
+        for idx, (slug, label, h2) in enumerate(s_titles):
+            base = idx * 6
+            myst_hs = []
+            for k in range(1, 6):
+                stitle, stex = ev_items[base + k]
+                bh, _ = T.to_html(stex, chunks_mode=lang_key)
+                myst_hs.append('    <h2 class="prayer-title">%s</h2>\n%s' % (T.esc(T.norm_title(stitle)), bh))
+            s6.append({'slug': slug, 'label': label, 'h2': h2, 'mysteries': myst_hs})
+        emit_rosary_pages(pfx, title, title, s6, prs)
 
     # (7) Binh ca Latinh (2563-3078)
     bc_secs = [s for s in T.split_sections(2563, 3078) if s[0] == 'sub']
@@ -430,7 +435,8 @@ def update_rosaryindex():
         ('Lời nguyện bởi tiếng Langsa', 'rosalangsa'),
         ('Ngắm từng câu', 'rosangamtungcau'),
         ('Phương pháp chầu lễ', 'rosachaule'),
-        ('Ngắm bằng sách Evang', 'rosaevang'),
+        ('Phép lần hạt ngắm bằng sách Evang Annam', 'rosaevangannam'),
+        ('Phép lần hạt ngắm bằng sách Evang Latinh', 'rosaevanglatinh'),
         ('Lần hạt bằng Bình ca Latinh', 'rosabinhca'),
         ('Phép ngắm tắt Annam', 'rosangamtatannam'),
         ('Phép ngắm tắt Latinh', 'rosangamtatlatinh'),
@@ -473,10 +479,11 @@ def update_rosaryindex():
 
 if __name__ == '__main__':
     lp = build_lang_prayers()
-    build_7_methods(lp['annam'])
+    build_7_methods(lp)
     build_ngamtat_4langs(lp)
     update_rosaryindex()
-    for old in ['rosangamtatvui.html', 'rosangamtatthuong.html', 'rosangamtatmung.html', 'rosangamtat.html']:
+    for old in ['rosangamtatvui.html', 'rosangamtatthuong.html', 'rosangamtatmung.html', 'rosangamtat.html',
+                'rosaevangvui.html', 'rosaevangthuong.html', 'rosaevangmung.html', 'rosaevang.html']:
         p = os.path.join(ROOT, old)
         if os.path.exists(p):
             os.remove(p)
