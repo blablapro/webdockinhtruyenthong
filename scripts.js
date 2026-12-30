@@ -78,6 +78,14 @@ async function napKinhVao(containerId, filePath) {
   napKinhVao('Kinh Cầu ông thánh Giuse', 'prayers/Kinh Cầu ông thánh Giuse.html');
   napKinhVao('Kinh Cầu rất thánh Trái Tim Đức Chúa Giêsu', 'prayers/Kinh Cầu rất thánh Trái Tim Đức Chúa Giêsu.html');
   napKinhVao('Kinh Cầu các thánh', 'prayers/Kinh Cầu các thánh.html');
+  napKinhVao('Kinh Cầu Đức Chúa Giêsu Hài Đồng', 'prayers/Kinh Cầu Đức Chúa Giêsu Hài Đồng.html');
+  napKinhVao('Kinh Cầu Mình Thánh Chúa', 'prayers/Kinh Cầu Mình Thánh Chúa.html');
+  napKinhVao('Kinh Cầu Chữ', 'prayers/Kinh Cầu Chữ.html');
+  napKinhVao('Kinh Cầu Đức Bà trọng thể', 'prayers/Kinh Cầu Đức Bà trọng thể.html');
+  napKinhVao('Thánh Mẫu Thi Kinh', 'prayers/Thánh Mẫu Thi Kinh.html');
+  napKinhVao('Kinh Cầu Trái tim rất thánh Đức Bà', 'prayers/Kinh Cầu Trái tim rất thánh Đức Bà.html');
+  napKinhVao('Kinh Cầu các thánh Thiên Thần', 'prayers/Kinh Cầu các thánh Thiên Thần.html');
+  napKinhVao('Kinh Cầu ông thánh Phanxicô Xaviê', 'prayers/Kinh Cầu ông thánh Phanxicô Xaviê.html');
   napKinhVao('Kinh Hãy nhớ', 'prayers/Kinh Hãy nhớ.html');
   napKinhVao('Sáng khi thức dậy', 'prayers/Sáng khi thức dậy.html');
 napKinhVao('Tối trước khi ngủ', 'prayers/Tối trước khi ngủ.html');
