@@ -236,6 +236,48 @@
   margin: 0 auto 14px auto;
 }
 
+.bd-commem-fold,
+.bd-comp-fold {
+  text-align: center;
+  margin: 4px auto 8px auto;
+  max-width: 700px;
+}
+
+.bd-commem-fold > summary,
+.bd-comp-fold > summary {
+  font-size: 0.96em;
+  font-style: italic;
+  color: #6b4b4b;
+  cursor: pointer;
+  list-style: none;
+  display: inline-block;
+  padding: 2px 10px;
+}
+
+.bd-commem-fold > summary::-webkit-details-marker,
+.bd-comp-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.bd-commem-fold > summary:hover,
+.bd-comp-fold > summary:hover {
+  color: #A52A2A;
+}
+
+.bd-commem-fold .bd-commem {
+  font-size: 0.98em;
+  text-align: justify;
+  color: #3a2323;
+  margin: 6px auto 4px auto;
+  padding: 6px 12px;
+  border-top: 1px dashed rgba(165, 42, 42, 0.22);
+  border-bottom: 1px dashed rgba(165, 42, 42, 0.22);
+}
+
+.bd-pills-inner {
+  margin-top: 6px;
+}
+
 /* Bộ lọc nhanh các giờ kinh */
 .bd-jumpbar {
   display: flex;
@@ -257,7 +299,8 @@
   font-weight: bold;
   color: #A52A2A;
   text-align: center;
-  padding: 6px 0;
+  padding: 6px 10px;
+  background-color: rgba(165, 42, 42, 0.05);
   border-top: 1px solid rgba(165, 42, 42, 0.28);
   border-bottom: 1px solid rgba(165, 42, 42, 0.28);
   margin: 0 auto 14px auto;

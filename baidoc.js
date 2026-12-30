@@ -967,14 +967,11 @@
           }
           return true;
         }).map((it) => {
-          if (!hasBothLayers && it._srcLabel) {
-            const copy = Object.assign({}, it);
-            delete copy._srcLabel;
-            return copy;
-          }
-          return it;
+          const copy = Object.assign({}, it, { _hideFrom: true });
+          if (!hasBothLayers && copy._srcLabel) delete copy._srcLabel;
+          return copy;
         });
-        pushHour('Phụng Vụ Thánh Lễ', deduped);
+        pushHour('Thánh Lễ', deduped);
       }
 
       // Lưu trạng thái có kẹp Menaion để dựng tiêu đề ngày chính xác
@@ -1012,28 +1009,36 @@
     }
 
     const subtitleBits = [];
+    if (plan.fixedDate) {
+      const thNames = ['', 'Giêng', 'Hai', 'Ba', 'Tư', 'Năm', 'Sáu', 'Bảy', 'Tám', 'Chín', 'Mười', 'Một', 'Chạp'];
+      subtitleBits.push('Ngày ' + plan.fixedDate.getDate() + ' tháng ' + thNames[plan.fixedDate.getMonth() + 1]);
+    }
     if (eoDay && !plan.isLordGreatFeast) subtitleBits.push(eoDay.t);
     if (menDays.length && !menShown) {
-      subtitleBits.push('Kính nhớ trong ngày: ' + menDays.map((m) => m.t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, '')).join('; '));
+      const mFirst = menDays[0].t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, '');
+      if (mFirst && !titleParts.includes(mFirst)) subtitleBits.push('Kính nhớ: ' + mFirst);
+    }
+    if (plan.rubricNotes && plan.rubricNotes.length) {
+      subtitleBits.push(plan.rubricNotes.join(' · '));
     }
     const commTexts = menDays.map((m) => m.k).filter(Boolean);
 
-    // 6. Phần Mở Rộng (Lời nguyện Troparion & Kontakion · Hạnh Các Thánh Synaxarion · Bài giảng Giáo phụ)
+    // 6. Phần Mở Rộng (Lời nguyện · Hạnh Các Thánh · Giáo phụ)
     if (EXPANDED) {
       const allScriptureShown = [];
       hours.forEach((hr) => hr.items.forEach((it) => { if ('x' in it) allScriptureShown.push(it); }));
 
-      // 6a. Lời nguyện (Troparion / Apolytikion & Kontakion)
+      // 6a. Lời nguyện (Troparion & Kontakion — gọn 1 mẫu mỗi lễ/chủ thể)
       const hymnHourItems = collectByzPlanHymns(plan);
       if (hymnHourItems.length) {
-        hours.unshift({ title: 'Lời nguyện (Troparion & Kontakion)', items: hymnHourItems });
+        hours.unshift({ title: 'Lời nguyện', items: hymnHourItems });
       }
 
       // 6b. Hạnh Các Thánh (Synaxarion cố định + di động)
       const synHourItems = collectByzPlanSynaxarion(plan);
       if (synHourItems.length) {
         const insertIdx = hymnHourItems.length ? 1 : 0;
-        hours.splice(insertIdx, 0, { title: 'Hạnh Các Thánh (Synaxarion)', items: synHourItems });
+        hours.splice(insertIdx, 0, { title: 'Hạnh Các Thánh', items: synHourItems });
       }
 
       // 6c. Bài giảng Giáo phụ theo các bài đọc hôm nay
@@ -1047,7 +1052,7 @@
         ...(plan._resolvedIncludeMenaion || plan.keepMenaionUevAndVespers ? menDays : []),
       ]);
       if (homHourItems.length) {
-        hours.push({ title: 'Bài giảng Giáo phụ', items: homHourItems });
+        hours.push({ title: 'Giáo phụ', items: homHourItems });
       }
     }
 
@@ -1342,7 +1347,7 @@
     if (it.i) h += '<div class="bd-read-intro">' + formatCrux(it.i) + '</div>';
     if (it.i2) h += '<div class="bd-read-intro">' + esc(it.i2) + '</div>';
     if (it.c) h += '<div class="bd-read-cit">' + esc(it.c) + '</div>';
-    if (it.from) {
+    if (it.from && !it._hideFrom) {
       h += '<div class="bd-read-from">(Theo: <a href="javascript:void(0)" data-open-day="' + esc(it.from.d) + '">' + esc(it.from.t) + '</a>)</div>';
     }
     h += formatBodyParas(it.x);
@@ -1476,46 +1481,95 @@
     }).join('\n');
   }
 
-  function pushHymnSlot(dhKey, labelTag, seenHids, tropOut, kondOut) {
+  function formatByzHymnTitleAndCit(rawTitle) {
+    let t = String(rawTitle || '').trim();
+    t = t.replace(/^Lời nguyện\s+/i, '');
+    let cit = '';
+    const pm = /\s*\((Cung\s+[^)]+)\)\s*$/i.exec(t);
+    if (pm) {
+      cit = pm[1].trim() + '.';
+      t = t.slice(0, pm.index).trim();
+    }
+    return { h: t, c: cit };
+  }
+
+  function normByzSubjectKey(kindChar, rawTitle) {
+    let s = normSearch(rawTitle || '')
+      .replace(/^loi nguyen\s+/g, '')
+      .replace(/^(troparion|kontakion|apolytikion)\s*[—–:-]*\s*/g, '')
+      .replace(/\(cung [^)]+\)/g, '')
+      .replace(/thay cho kinh cherubim/g, '')
+      .replace(/duc chua giesu|duc chua jesu|chua giesu|chua jesu/g, 'chua')
+      .replace(/le chua giang sinh|le sinh nhut duc chua giang sinh|le giang sinh|le sinh nhut chúa|le sinh nhut/g, 'giang sinh')
+      .replace(/le dang minh|le dang duc chua|le duc chua dang minh/g, 'dang chua')
+      .replace(/danien|daniel/g, 'danien')
+      .replace(/thieu nien|nguoi tre/g, 'tre')
+      .replace(/\b(ong|ba|cac|thanh|tien tri|dong trinh|tu dao|vinh hien|trong|dem|thanh le)\b/g, ' ')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .slice(0, 4)
+      .join(' ');
+    return (kindChar || '') + '|' + s;
+  }
+
+  function cleanByzSynTitle(rawTitle) {
+    return String(rawTitle || '')
+      .replace(/^Ngày\s+\d+\s+Tháng\s+[^—–-]+\s*[—–-]\s*/i, '')
+      .trim();
+  }
+
+  function cleanByzHomTitle(rawTitle) {
+    let t = String(rawTitle || '')
+      .replace(/^Bài giảng Khai tâm Đêm Phục Sinh của /i, '')
+      .replace(/^Bài giảng\s+/i, '')
+      .replace(/Théo-phý-lắc-tô/g, 'Thêôphylactô')
+      .replace(/\s*[—–-]\s*[^—–-]+$/, '')
+      .trim();
+    return t || String(rawTitle || '');
+  }
+
+  function pushHymnSlot(dhKey, seenHids, seenSubjs, tropOut, kondOut) {
     if (!EXPANDED || !EXPANDED.dh || !dhKey) return;
     const slot = EXPANDED.dh[dhKey];
     if (!slot) return;
-    const pushList = (ids, out) => {
+    const pushList = (ids, out, kChar) => {
       (ids || []).forEach((hid) => {
         if (seenHids.has(hid)) return;
         const h = EXPANDED.h && EXPANDED.h[hid];
         if (!h || !h.x) return;
+        const subj = normByzSubjectKey(h.k || kChar, h.h);
+        if (seenSubjs && seenSubjs.has(subj)) return;
         seenHids.add(hid);
+        if (seenSubjs && subj.length > 3) seenSubjs.add(subj);
+        const tc = formatByzHymnTitleAndCit(h.h);
         out.push({
-          h: h.h,
+          h: tc.h,
+          c: tc.c,
           x: formatExpandedParas(h.x, false),
-          _srcLabel: labelTag || '',
         });
       });
     };
-    pushList(slot.troparia || slot.t, tropOut);
-    pushList(slot.kontakia || slot.k, kondOut);
+    pushList(slot.troparia || slot.t, tropOut, 't');
+    pushList(slot.kontakia || slot.k, kondOut, 'k');
   }
 
   function collectByzPlanHymns(plan) {
     if (!EXPANDED) return [];
     const seen = new Set();
+    const seenSubj = new Set();
     const trops = [];
     const konds = [];
-    // 1. Lễ Chúa Phục Sinh / Triodion / Pentecostarion
     if (plan.diff >= -70 && plan.diff <= -1) {
-      pushHymnSlot('dbp:' + plan.diff, 'Theo mùa', seen, trops, konds);
+      pushHymnSlot('dbp:' + plan.diff, seen, seenSubj, trops, konds);
     } else if (plan.diff >= 0 && plan.diff <= 56) {
-      pushHymnSlot('dap:' + plan.diff, 'Theo mùa', seen, trops, konds);
+      pushHymnSlot('dap:' + plan.diff, seen, seenSubj, trops, konds);
     }
-    // 2. Cung Phục Sinh Chúa Nhựt (Octoechos Tone)
     if (plan.wd === 0 && plan.glas && !plan.isLordGreatFeast) {
-      pushHymnSlot('sun_glas:' + plan.glas, 'Cung ' + plan.glas + ' Phục Sinh', seen, trops, konds);
+      pushHymnSlot('sun_glas:' + plan.glas, seen, seenSubj, trops, konds);
     }
-    // 3. Lễ Thánh / Menaion trong ngày (trừ Tuần Thánh & Tuần Bát nhật Phục Sinh trừ Đại Lễ)
     if (!(plan.isHolyWeekWeekday || (plan.diff >= 0 && plan.diff <= 6))) {
-      const mLabel = 'Ngày ' + plan.fixedDate.getDate() + '/' + (plan.fixedDate.getMonth() + 1);
-      pushHymnSlot('jul:' + plan.mmdd, mLabel, seen, trops, konds);
+      pushHymnSlot('jul:' + plan.mmdd, seen, seenSubj, trops, konds);
     }
     return [...trops, ...konds];
   }
@@ -1524,21 +1578,18 @@
     if (!EXPANDED) return [];
     const out = [];
     const seenTitles = new Set();
-    // 1. Synaxarion di động (Triodion / Pentecostarion)
     const movIds = [...(plan.triodionIds || [])];
     if (plan.pentId) movIds.push(plan.pentId);
     movIds.forEach((did) => {
       const syn = EXPANDED.sm && EXPANDED.sm[did];
       if (syn && syn.x && !seenTitles.has(syn.h)) {
         seenTitles.add(syn.h);
-        out.push({ h: syn.h, x: formatExpandedParas(syn.x, true), _srcLabel: 'Theo mùa' });
+        out.push({ h: cleanByzSynTitle(syn.h), x: formatExpandedParas(syn.x, true) });
       }
     });
-    // 2. Synaxarion cố định theo ngày lịch Các Thánh
     const fs = EXPANDED.sf && EXPANDED.sf[plan.mmdd];
     if (fs && fs.x && !seenTitles.has(fs.h)) {
-      const fLabel = 'Ngày ' + plan.fixedDate.getDate() + '/' + (plan.fixedDate.getMonth() + 1);
-      out.push({ h: fs.h, x: formatExpandedParas(fs.x, true), _srcLabel: fLabel });
+      out.push({ h: cleanByzSynTitle(fs.h), x: formatExpandedParas(fs.x, true) });
     }
     return out;
   }
@@ -1547,35 +1598,32 @@
     if (!EXPANDED || !EXPANDED.m) return [];
     const out = [];
     const seen = new Set();
-    const addHom = (hid, citLabel, srcTag) => {
+    const addHom = (hid, citLabel) => {
       if (!hid || seen.has(hid)) return;
       const hm = EXPANDED.m[hid];
       if (!hm || !hm.x) return;
       seen.add(hid);
+      const isPaschaCat = hid === 'hom_pascha_zlatoust';
       out.push({
-        h: hm.h,
-        c: citLabel || '',
+        h: isPaschaCat ? 'Bài giảng Khai tâm Đêm Phục Sinh' : cleanByzHomTitle(hm.h),
+        c: isPaschaCat ? 'Thánh Juong Kim Khẩu.' : (citLabel ? 'Về ' + citLabel.replace(/\.$/, '') + '.' : ''),
         x: formatExpandedParas(hm.x, true),
-        _srcLabel: srcTag || '',
       });
     };
 
-    // Nếu là Chúa Nhựt Phục Sinh: đặt Bài giảng Khai tâm của Thánh Juong Kim Khẩu lên đầu
     if (plan.diff === 0) {
-      addHom('hom_pascha_zlatoust', 'Đêm Phục Sinh', 'Đại Lễ Phục Sinh');
+      addHom('hom_pascha_zlatoust', 'Đêm Phục Sinh');
     }
 
-    // Gắn bài giảng theo từng bài đọc Kinh Thánh đang hiển thị hôm nay
     (shownReadings || []).forEach((it) => {
       const nc = normByzCit(it.c);
       const hid = EXPANDED.cm && EXPANDED.cm[nc];
-      if (hid) addHom(hid, it.c, it._srcLabel || '');
+      if (hid) addHom(hid, it.c);
     });
 
-    // Bổ sung nếu một thành phần ngày (VD lễ đặc biệt) có homily chưa ghép qua citation
     (activeDays || []).filter(Boolean).forEach((d) => {
       const lst = EXPANDED.dm && EXPANDED.dm[d.id];
-      (lst || []).forEach((entry) => addHom(entry.id, entry.c, ''));
+      (lst || []).forEach((entry) => addHom(entry.id, entry.c));
     });
 
     return out;
@@ -1588,6 +1636,7 @@
 
     // 1. Lời nguyện (nếu tra cứu từ Mục lục)
     const seenH = new Set();
+    const seenS = new Set();
     const trops = [];
     const konds = [];
     let dhKey = null;
@@ -1615,24 +1664,24 @@
       if (comMap[comSuffix]) dhKey = 'id:' + comMap[comSuffix];
     }
     if (!dhKey && did === 'p7_005') dhKey = 'id:votiva_saturday_requiem';
-    if (dhKey) pushHymnSlot(dhKey, '', seenH, trops, konds);
+    if (dhKey) pushHymnSlot(dhKey, seenH, seenS, trops, konds);
     const allHymns = [...trops, ...konds];
-    if (allHymns.length) secs.push({ title: 'Lời nguyện (Troparion & Kontakion)', items: allHymns });
+    if (allHymns.length) secs.push({ title: 'Lời nguyện', items: allHymns });
 
-    // 2. Hạnh Các Thánh (Synaxarion)
+    // 2. Hạnh Các Thánh
     const synItems = [];
     if (EXPANDED.sm && EXPANDED.sm[did]) {
       const sm = EXPANDED.sm[did];
-      synItems.push({ h: sm.h, x: formatExpandedParas(sm.x, true) });
+      synItems.push({ h: cleanByzSynTitle(sm.h), x: formatExpandedParas(sm.x, true) });
     }
     if (/^m(\d\d)_d(\d\d)_/.test(did)) {
       const m = /^m(\d\d)_d(\d\d)_/.exec(did);
       const fs = m[2] !== '00' && EXPANDED.sf && EXPANDED.sf[m[1] + '-' + m[2]];
-      if (fs && fs.x) synItems.push({ h: fs.h, x: formatExpandedParas(fs.x, true) });
+      if (fs && fs.x) synItems.push({ h: cleanByzSynTitle(fs.h), x: formatExpandedParas(fs.x, true) });
     }
-    if (synItems.length) secs.push({ title: 'Hạnh Các Thánh (Synaxarion)', items: synItems });
+    if (synItems.length) secs.push({ title: 'Hạnh Các Thánh', items: synItems });
 
-    // 3. Bài giảng Giáo phụ
+    // 3. Giáo phụ
     const homItems = [];
     const seenHom = new Set();
     const pushSingleHom = (hid, c) => {
@@ -1640,7 +1689,12 @@
       const hm = EXPANDED.m && EXPANDED.m[hid];
       if (!hm || !hm.x) return;
       seenHom.add(hid);
-      homItems.push({ h: hm.h, c: c || '', x: formatExpandedParas(hm.x, true) });
+      const isPaschaCat = hid === 'hom_pascha_zlatoust';
+      homItems.push({
+        h: isPaschaCat ? 'Bài giảng Khai tâm Đêm Phục Sinh' : cleanByzHomTitle(hm.h),
+        c: isPaschaCat ? 'Thánh Juong Kim Khẩu.' : (c ? 'Về ' + c.replace(/\.$/, '') + '.' : ''),
+        x: formatExpandedParas(hm.x, true),
+      });
     };
     ((EXPANDED.dm && EXPANDED.dm[did]) || []).forEach((e) => pushSingleHom(e.id, e.c));
     (day.it || []).forEach((it) => {
@@ -1649,7 +1703,7 @@
         if (hid) pushSingleHom(hid, it.c);
       }
     });
-    if (homItems.length) secs.push({ title: 'Bài giảng Giáo phụ', items: homItems });
+    if (homItems.length) secs.push({ title: 'Giáo phụ', items: homItems });
 
     return secs;
   }
@@ -1657,7 +1711,7 @@
   function renderByzDayBody(day) {
     let scripHtml = '';
     if (day.k) {
-      scripHtml += '<div class="bd-commem">' + day.k + '</div>';
+      scripHtml += '<details class="bd-commem-fold"><summary>Cũng kính nhớ trong ngày…</summary><div class="bd-commem">' + day.k + '</div></details>';
     }
     (day.it || []).forEach((it) => {
       if ('x' in it) {
@@ -1675,12 +1729,12 @@
     if (!expSecs.length) return scripHtml;
 
     const secs = [];
-    expSecs.filter((s) => s.title.startsWith('Lời nguyện') || s.title.startsWith('Hạnh Các Thánh')).forEach((s) => secs.push(s));
-    if (scripHtml) secs.push({ title: 'Các Bài đọc Kinh Thánh', rawHtml: scripHtml });
-    expSecs.filter((s) => s.title.startsWith('Bài giảng')).forEach((s) => secs.push(s));
+    expSecs.filter((s) => s.title === 'Lời nguyện' || s.title === 'Hạnh Các Thánh').forEach((s) => secs.push(s));
+    if (scripHtml) secs.push({ title: 'Bài đọc Kinh Thánh', rawHtml: scripHtml });
+    expSecs.filter((s) => s.title === 'Giáo phụ').forEach((s) => secs.push(s));
 
     let jumpHtml = '<div class="bd-jumpbar">';
-    jumpHtml += '<button type="button" class="bd-btn bd-btn-sm active" data-hour-filter="all">Tất cả (' + secs.length + ')</button>';
+    jumpHtml += '<button type="button" class="bd-btn bd-btn-sm active" data-hour-filter="all">Tất cả</button>';
     secs.forEach((sec, idx) => {
       const hid = 'byz-s-' + day.id + '-' + idx;
       jumpHtml += '<button type="button" class="bd-btn bd-btn-sm" data-hour-filter="' + esc(hid) + '">' + esc(sec.title) + '</button>';
@@ -1907,13 +1961,12 @@
       await renderRomaCombinedToday(plan, date);
     } else {
       const plan = computeByzPlan(date, INDEX.cal, byzCal);
-      const calName = byzCal === 'greco' ? 'Theo lịch Grêcô (Lịch Mới)' : 'Theo lịch Russô (Lịch Cũ — chậm 13 ngày)';
+      const calName = byzCal === 'greco' ? 'Lịch Grêcô' : 'Lịch Russô (chậm 13 ngày)';
       infoBox.textContent =
         fmtViDate(date) + ' · ' + calName +
-        ' · Lịch Các Thánh: ' + fmtByzDate(plan.fixedDate) +
-        ' · Phục Sinh Chính Thống năm ' + plan.pascha.getFullYear() + ': ' + fmtByzDate(plan.pascha);
+        ' · Lịch Các Thánh: ' + plan.fixedDate.getDate() + '/' + (plan.fixedDate.getMonth() + 1) +
+        ' · Phục Sinh: ' + plan.pascha.getDate() + '/' + (plan.pascha.getMonth() + 1) + '/' + plan.pascha.getFullYear();
 
-      // Các thành phần để nạp và nút tra cứu riêng từng phần
       const rawRefs = [];
       const addRaw = (id, tag, onlyRole) => {
         if (id && !rawRefs.some((x) => x.id === id && (x.onlyRole || '') === (onlyRole || ''))) {
@@ -1922,8 +1975,8 @@
       };
       plan.triodionIds.forEach((id) => addRaw(id, 'Triodion'));
       addRaw(plan.pentId, 'Pentecostarion');
-      addRaw(plan.specialFixedId, 'Lễ Di động (Menaion)');
-      addRaw(plan.royalHoursId, 'Giờ Kinh Vương Giả');
+      addRaw(plan.specialFixedId, 'Lễ Di động');
+      addRaw(plan.royalHoursId, 'Giờ Vương Giả');
       addRaw(plan.eothinaId, 'Evang Kinh Sáng');
       if (plan.apId && plan.apId === plan.evId) {
         addRaw(plan.apId, 'Bài đọc Chu kỳ');
@@ -1931,7 +1984,7 @@
         addRaw(plan.apId, 'Tông Đồ Thư', 'ap');
         addRaw(plan.evId, 'Evang Chu kỳ', 'ev');
       }
-      plan.fixedMenaionIds.forEach((id) => addRaw(id, 'Menaion (' + (byzCal === 'greco' ? 'Grêcô' : 'Russô') + ')'));
+      plan.fixedMenaionIds.forEach((id) => addRaw(id, 'Menaion'));
 
       pillsBox.innerHTML = '';
       pillsBox.hidden = rawRefs.length === 0;
@@ -1939,21 +1992,40 @@
       combBtn.type = 'button';
       combBtn.className = 'bd-btn bd-btn-sm active';
       combBtn.textContent = 'Phụng vụ hôm nay';
-      combBtn.addEventListener('click', () => renderByzCombinedToday(plan, rawRefs, combBtn));
+      combBtn.hidden = true;
+      combBtn.addEventListener('click', () => {
+        combBtn.hidden = true;
+        renderByzCombinedToday(plan, rawRefs, combBtn);
+      });
       pillsBox.appendChild(combBtn);
 
-      rawRefs.forEach((sl) => {
-        const meta = dayLookup.get(sl.id);
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'bd-btn bd-btn-sm';
-        const rawSub = meta ? meta.t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, '') : '';
-        const fullLbl = sl.tag + (rawSub ? ': ' + rawSub : '');
-        btn.title = fullLbl;
-        btn.textContent = fullLbl.length > 36 ? fullLbl.slice(0, 35) + '…' : fullLbl;
-        btn.addEventListener('click', () => renderByzSlots([sl], '', sl.id, btn));
-        pillsBox.appendChild(btn);
-      });
+      if (rawRefs.length) {
+        const fold = document.createElement('details');
+        fold.className = 'bd-comp-fold';
+        const sum = document.createElement('summary');
+        sum.textContent = 'Xem riêng từng phần theo Typikon (' + rawRefs.length + ')';
+        fold.appendChild(sum);
+        const innerPills = document.createElement('div');
+        innerPills.className = 'bd-pills bd-pills-inner';
+        rawRefs.forEach((sl) => {
+          const meta = dayLookup.get(sl.id);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'bd-btn bd-btn-sm';
+          const rawSub = meta ? meta.t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, '') : '';
+          const fullLbl = sl.tag + (rawSub ? ': ' + rawSub : '');
+          btn.title = fullLbl;
+          btn.textContent = fullLbl.length > 34 ? fullLbl.slice(0, 33) + '…' : fullLbl;
+          btn.addEventListener('click', () => {
+            combBtn.hidden = false;
+            combBtn.textContent = '‹ Về Phụng vụ hôm nay';
+            renderByzSlots([sl], '', sl.id, btn);
+          });
+          innerPills.appendChild(btn);
+        });
+        fold.appendChild(innerPills);
+        pillsBox.appendChild(fold);
+      }
 
       await renderByzCombinedToday(plan, rawRefs, combBtn);
     }
@@ -1962,14 +2034,17 @@
   async function renderByzCombinedToday(plan, rawRefs, activeBtn) {
     const pillsBox = $('bd-today-pills');
     pillsBox.querySelectorAll('.bd-btn').forEach((b) => b.classList.remove('active'));
-    if (activeBtn) activeBtn.classList.add('active');
+    if (activeBtn) {
+      activeBtn.classList.add('active');
+      activeBtn.hidden = true;
+    }
 
     const viewer = $('bd-viewer');
     if (!rawRefs.length) {
       viewer.innerHTML = '<p class="bd-empty">Không có mục bài đọc cho ngày này.</p>';
       return;
     }
-    viewer.innerHTML = '<p class="bd-empty">Đang nạp và kết hợp bài đọc theo Typikon…</p>';
+    viewer.innerHTML = '<p class="bd-empty">Đang nạp bài đọc…</p>';
     try {
       const loaded = new Map();
       const entries = await Promise.all(rawRefs.map((sl) => fetchJson('d/' + encodeURIComponent(sl.id) + '.json').then((d) => [sl.id, d])));
@@ -1977,19 +2052,17 @@
 
       const comb = buildCombinedByzDay(plan, loaded);
       let html = '';
-      comb.notes.forEach((nt) => {
-        html += '<p class="bd-note">' + esc(nt) + '</p>';
-      });
 
       html += '<article class="bd-day-card">';
-      html += '<div class="bd-day-tag">Phụng vụ hôm nay (' + (plan.mode === 'greco' ? 'Lịch Grêcô' : 'Lịch Russô') + ')</div>';
       html += '<h2 class="bd-day-title">' + esc(comb.title) + '</h2>';
       if (comb.rank) html += '<p class="bd-day-meta">' + esc(comb.rank) + '</p>';
-      if (comb.commem) html += '<div class="bd-commem">' + comb.commem + '</div>';
+      if (comb.commem) {
+        html += '<details class="bd-commem-fold"><summary>Cũng kính nhớ trong ngày…</summary><div class="bd-commem">' + comb.commem + '</div></details>';
+      }
 
       if (comb.hours.length > 1) {
         html += '<div class="bd-jumpbar">';
-        html += '<button type="button" class="bd-btn bd-btn-sm active" data-hour-filter="all">Tất cả (' + comb.hours.length + ')</button>';
+        html += '<button type="button" class="bd-btn bd-btn-sm active" data-hour-filter="all">Tất cả</button>';
         comb.hours.forEach((hr, idx) => {
           const hid = 'byz-hr-' + idx;
           html += '<button type="button" class="bd-btn bd-btn-sm" data-hour-filter="' + esc(hid) + '">' + esc(hr.title) + '</button>';
