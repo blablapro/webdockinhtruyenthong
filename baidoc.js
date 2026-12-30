@@ -1605,16 +1605,22 @@
 
       // Các thành phần để nạp và nút tra cứu riêng từng phần
       const rawRefs = [];
-      const addRaw = (id, tag) => {
-        if (id && !rawRefs.some((x) => x.id === id)) rawRefs.push({ id, tag });
+      const addRaw = (id, tag, onlyRole) => {
+        if (id && !rawRefs.some((x) => x.id === id && (x.onlyRole || '') === (onlyRole || ''))) {
+          rawRefs.push({ id, tag, onlyRole: onlyRole || '' });
+        }
       };
       plan.triodionIds.forEach((id) => addRaw(id, 'Triodion'));
       addRaw(plan.pentId, 'Pentecostarion');
       addRaw(plan.specialFixedId, 'Lễ Di động (Menaion)');
       addRaw(plan.royalHoursId, 'Giờ Kinh Vương Giả');
       addRaw(plan.eothinaId, 'Evang Kinh Sáng');
-      addRaw(plan.apId, 'Tông Đồ Thư');
-      addRaw(plan.evId, 'Evang Chu kỳ');
+      if (plan.apId && plan.apId === plan.evId) {
+        addRaw(plan.apId, 'Bài đọc Chu kỳ');
+      } else {
+        addRaw(plan.apId, 'Tông Đồ Thư', 'ap');
+        addRaw(plan.evId, 'Evang Chu kỳ', 'ev');
+      }
       plan.fixedMenaionIds.forEach((id) => addRaw(id, 'Menaion (' + (byzCal === 'greco' ? 'Grêcô' : 'Russô') + ')'));
 
       pillsBox.innerHTML = '';
@@ -1714,7 +1720,21 @@
     }
     viewer.innerHTML = '<p class="bd-empty">Đang nạp bài đọc…</p>';
     try {
-      const days = await Promise.all(slots.map((sl) => fetchJson('d/' + encodeURIComponent(sl.id) + '.json').then((d) => ({ d, tag: sl.tag }))));
+      const days = await Promise.all(
+        slots.map((sl) =>
+          fetchJson('d/' + encodeURIComponent(sl.id) + '.json').then((d) => {
+            if (!sl.onlyRole) return { d, tag: sl.tag };
+            const filtered = (d.it || []).filter((it) => it.s === sl.onlyRole);
+            const roleNote = sl.onlyRole === 'ap'
+              ? 'Chỉ trích phần Tông Đồ Thư theo Bước Nhảy Luca.'
+              : 'Chỉ trích phần Evang theo Bước Nhảy Luca.';
+            return {
+              d: Object.assign({}, d, { it: filtered.length ? filtered : d.it, r: (d.r ? d.r + ' · ' : '') + roleNote }),
+              tag: sl.tag,
+            };
+          })
+        )
+      );
       let html = '';
       if (movableNote && !singleId) {
         html += '<p class="bd-note">' + esc(movableNote) + '</p>';
