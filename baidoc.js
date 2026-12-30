@@ -1622,7 +1622,7 @@
       const combBtn = document.createElement('button');
       combBtn.type = 'button';
       combBtn.className = 'bd-btn bd-btn-sm active';
-      combBtn.textContent = 'Phụng vụ hôm nay (Hợp nhất)';
+      combBtn.textContent = 'Phụng vụ hôm nay';
       combBtn.addEventListener('click', () => renderByzCombinedToday(plan, rawRefs, combBtn));
       pillsBox.appendChild(combBtn);
 
@@ -1631,7 +1631,10 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'bd-btn bd-btn-sm';
-        btn.textContent = sl.tag + (meta ? ': ' + meta.t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, '') : '');
+        const rawSub = meta ? meta.t.replace(/^Ngày \d+ Tháng [^—]+—\s*/, '') : '';
+        const fullLbl = sl.tag + (rawSub ? ': ' + rawSub : '');
+        btn.title = fullLbl;
+        btn.textContent = fullLbl.length > 36 ? fullLbl.slice(0, 35) + '…' : fullLbl;
         btn.addEventListener('click', () => renderByzSlots([sl], '', sl.id, btn));
         pillsBox.appendChild(btn);
       });
@@ -1693,7 +1696,6 @@
 
       html += '</article>';
       viewer.innerHTML = html;
-      wireHourJumpBar(viewer);
       await autoResolveXrefs(viewer, new Set(), 0);
     } catch (err) {
       viewer.innerHTML = '<p class="bd-empty" style="color:#A52A2A">Không tải được bài đọc: ' + esc(err.message) + '</p>';
@@ -1891,10 +1893,14 @@
     if (RITE === 'byz') {
       const gBtn = $('bd-cal-greco');
       const rBtn = $('bd-cal-russo');
-      const setCal = (m) => {
-        byzCal = m;
+      const syncCalButtons = (m) => {
         gBtn.classList.toggle('active', m === 'greco');
         rBtn.classList.toggle('active', m === 'russo');
+      };
+      syncCalButtons(byzCal);
+      const setCal = (m) => {
+        byzCal = m;
+        syncCalButtons(m);
         renderToday();
       };
       gBtn.addEventListener('click', () => setCal('greco'));

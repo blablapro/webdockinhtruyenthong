@@ -41,8 +41,13 @@
   transition: background-color 0.2s, color 0.2s;
 }
 
-.bd-btn:hover,
-.bd-btn.active {
+.bd-btn:hover {
+  background-color: rgba(165, 42, 42, 0.12);
+  color: #A52A2A;
+}
+
+.bd-btn.active,
+.bd-btn.active:hover {
   background-color: #A52A2A;
   color: #fdf6e3;
 }
