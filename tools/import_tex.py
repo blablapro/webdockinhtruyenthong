@@ -58,12 +58,69 @@ def skip_ws(s, i):
     return i
 
 
+def expand_stacked_gabc(g):
+    r"""Mo rong cac dong \mlfour/\mlfive/\mlnine trong Kinh Cau Duc Ba thanh tung cau GABC day du."""
+    if '\\mlfour' not in g and '\\mlfive' not in g and '\\mlnine' not in g:
+        return g
+    ML_N = {'mlfour': 4, 'mlfive': 5, 'mlnine': 9}
+    out_lines = []
+    for line in g.split('\n'):
+        m0 = re.search(r'<v>\\(mlfour|mlfive|mlnine)\{', line)
+        if not m0:
+            out_lines.append(line)
+            continue
+        k = ML_N[m0.group(1)]
+        # Tach tung cap <v>\ml...{...}</v>(pitch) va giu phan duoi sau cung (vd: (:) mi(g)se... hoac (:) o.p.n.())
+        cols = []
+        pos = 0
+        tail = ''
+        pat = re.compile(r'<v>\\(?:mlfour|mlfive|mlnine)((?:\{[^{}]*\})+)</v>\s*\(([^()]*|\[\[[^\]]*\]\])\)')
+        for mt in pat.finditer(line):
+            args = re.findall(r'\{([^{}]*)\}', mt.group(1))
+            while len(args) < k:
+                args.append('')
+            pitch = mt.group(2)
+            if pitch.startswith('[['):
+                pitch = 'h'
+            cols.append((args, pitch))
+            pos = mt.end()
+        tail = line[pos:].strip()
+        tail = re.sub(r'\(:\?\)\s*', '', tail)
+        tail = tail.replace('o.p.n.()', 'o(g)ra(f) pro(g) no(hr1)bis.(h.) (::)')
+        tail = re.sub(r'\(\s*[zZ](?:\+[^)]*)?\s*\)', '', tail).strip()
+        if not tail.startswith('('):
+            tail = '(:) ' + tail
+        for r in range(k):
+            syls = []
+            for args, pitch in cols:
+                txt = args[r].strip()
+                if not txt:
+                    continue
+                # Bo dau gach noi cuoi am tiet neu noi lien, them khoang trang neu la tu moi
+                if syls and not syls[-1][0].endswith('-'):
+                    syls.append((' ', ''))
+                syls.append((txt.rstrip('-'), pitch))
+            verse = ''.join(('%s(%s)' % (t, p) if p else t) for t, p in syls)
+            if verse:
+                out_lines.append(verse + ' ' + tail)
+    return '\n'.join(out_lines)
+
+
 def clean_gabc(g):
+    g = expand_stacked_gabc(g)
+    g = g.replace('<v>\\greheightstar</v>', '*')
     g = re.sub(r'<v>\\ml\w+\{([^{}]*)\}(?:\{[^{}]*\})*</v>', r'\1', g)
-    g = re.sub(r'<v>\\greheightstar</v>', '', g)
     g = re.sub(r'\\ml\w+\{([^{}]*)\}(?:\{[^{}]*\})*', r'\1', g)
+    g = re.sub(r'<sp>R/</sp>', '℟.', g)
+    g = re.sub(r'</?(?:nlba|sc|i|b|sp)>', '', g)
+    g = re.sub(r'\{([^{}()]+)\}', r'\1', g)
+    g = re.sub(r'\(\s*[zZ](?:0|\+[^)]*)?\s*\)', '', g)
+    g = re.sub(r'\[\[[^\]]*\]\]', 'h', g)
+    g = re.sub(r'\(:\?\)', '(:)', g)
+    g = re.sub(r'(\((?:,|;|:|::)\))([^\s()\]])', r'\1 \2', g)
     g = re.sub(r'\s*\n\s*', ' ', g.strip())
-    return g
+    g = re.sub(r' {2,}', ' ', g)
+    return g.strip()
 
 
 def esc(t):
@@ -101,6 +158,8 @@ def inl(s, chunks_mode='both', drop_oremus=False):
             name = m.group(1)
             i += m.end()
             if name in ('smallmissadropcap', 'smallmissdropcap', 'latmissdropcap'):
+                if buf or (out and out[-1][0] not in ('par', 'skip', 'ital', 'center')):
+                    flush(); out.append(('par',))
                 a, i = read_group(s, skip_ws(s, i))
                 b, i = read_group(s, skip_ws(s, i))
                 buf.append('<span class="dropcap">%s</span>%s' % (esc(a), ''.join(
@@ -163,7 +222,7 @@ def inl(s, chunks_mode='both', drop_oremus=False):
                 flush(); out.append(('chant', clean_gabc(a), False))
             elif name == 'begin':
                 a, i = read_group(s, i)
-                if a == 'paracol':
+                if a in ('paracol', 'multicols'):
                     _, i = read_group(s, skip_ws(s, i))
                 elif a == 'center':
                     flush(); out.append(('par',)); out.append(('center', True))
@@ -272,7 +331,11 @@ def render(tokens):
 def to_html(texsrc, chunks_mode='both', drop_oremus=False, join_prose=False):
     h, ch = render(inl(texsrc, chunks_mode=chunks_mode, drop_oremus=drop_oremus))
     if join_prose:
-        h = re.sub(r'</p>\n<p>', ' ', h)
+        while True:
+            nh = re.sub(r'(<p>(?:(?!</p>).)*)</p>\n<p>(?!<span class="(?:dropcap|do))', r'\1 ', h)
+            if nh == h:
+                break
+            h = nh
     return h, ch
 
 

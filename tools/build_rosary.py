@@ -307,6 +307,84 @@ def build_7_methods(lang_prayers):
         emit_rosary_pages(pfx, title, title, s6, prs)
 
     # (7) Binh ca Latinh (2563-3078)
+    def merge_binhca_block(tex):
+        r"""Gop tat ca manh GABC (\gregosnippet + \gregonoinit) trong mot khoi thanh 1 ban nhac hoan chinh,
+        dat truoc phan dich tieng Viet."""
+        annot = ''
+        m_ann = re.search(r'\\gregoannotate\{([^{}]*)\}', tex)
+        if m_ann:
+            annot = m_ann.group(1).strip()
+        # Lay theo thu tu tat ca \gregosnippet{...} va \gregonoinit{...}
+        gabcs = []
+        i = 0
+        while i < len(tex):
+            m = re.search(r'\\(gregosnippet|gregonoinit)\s*\{', tex[i:])
+            if not m:
+                break
+            p = i + m.end() - 1
+            raw_g, i = T.read_group(tex, p)
+            if m.group(1) == 'gregosnippet' and i < len(tex) and tex[i] == '{':
+                _, i = T.read_group(tex, i)
+            raw_g = raw_g.replace('páu(ji)pe(hi) (z+i)', 'páu(ji)pe(hi)(z+i)')
+            gabcs.append(raw_g)
+        assert gabcs, tex[:80]
+
+        merged = ''
+        for idx_g, g in enumerate(gabcs):
+            g = g.strip()
+            if idx_g > 0:
+                g = re.sub(r'^\s*\(\s*(?:c[b]?[1-4]|f[1-4])\s*\)\s*', '', g)
+            if not merged:
+                merged = g
+                continue
+            # Kiem tra xem manh truoc ket thuc giua tu (khong co khoang trang truoc (z+...)) hay het tu
+            m_z = re.search(r'(\s*)\([zZ](?:\+[^)]*)?\)\s*$', merged)
+            if m_z:
+                had_ws = bool(m_z.group(1))
+                merged = merged[:m_z.start()]
+                if not had_ws:
+                    merged += g
+                else:
+                    if merged.endswith('(::)') and g.startswith('(::)'):
+                        g = g[4:].lstrip()
+                    merged += ' ' + g
+            else:
+                if merged.endswith('(::)') and g.startswith('(::)'):
+                    g = g[4:].lstrip()
+                merged += ' ' + g
+
+        merged = T.clean_gabc(merged)
+        lyr = re.sub(r'<[^>]*>', '', re.sub(r'\([^)]*\)', '', merged))
+        lyr = re.sub(r'[*†‡]', '', lyr).split()
+        ttl = ' '.join(lyr[:6]).rstrip(',;:.') + ' …' if lyr else 'Bình ca'
+        a_attr = ' data-annotation="%s"' % T.attr(annot) if annot else ''
+        chant_div = '<div class="chant-container"\n     data-gabc="%s"%s data-title="%s">\n</div>' % (
+            T.attr(merged), a_attr, T.attr(ttl))
+
+        # Bo cac lenh nhac de lay phan chu + ban dich tieng Viet sach se
+        txt_only = re.sub(r'\\gregocol\s*', '', tex)
+        txt_only = re.sub(r'\\gregosinglecol\s*', '', txt_only)
+        txt_only = re.sub(r'\\gregoannotate\{[^{}]*\}', '', txt_only)
+        # Xoa \gregosnippet{...}{...} va \gregonoinit{...}
+        for cmd in ('gregosnippet', 'gregonoinit'):
+            out_s, pos = [], 0
+            while True:
+                mm = re.search(r'\\' + cmd + r'\s*\{', txt_only[pos:])
+                if not mm:
+                    out_s.append(txt_only[pos:])
+                    break
+                out_s.append(txt_only[pos:pos + mm.start()])
+                _, endp = T.read_group(txt_only, pos + mm.end() - 1)
+                if cmd == 'gregosnippet' and endp < len(txt_only) and txt_only[endp] == '{':
+                    _, endp = T.read_group(txt_only, endp)
+                pos = endp
+            txt_only = ''.join(out_s)
+
+        # Render cac doan tieng Viet (doi \chunks{rong}{viet} -> viet de giu dung dinh dang dich)
+        txt_only = re.sub(r'\\chunks\s*\{\s*\}\s*\{', '{', txt_only)
+        vi_html, _ = T.to_html(txt_only)
+        return chant_div + ('\n' + vi_html if vi_html.strip() else '')
+
     bc_secs = [s for s in T.split_sections(2563, 3078) if s[0] == 'sub']
     assert len(bc_secs) == 3, len(bc_secs)
     s7 = []
@@ -317,14 +395,15 @@ def build_7_methods(lang_prayers):
         main_t, post_t = btex[:ce.start()], btex[ce.start():]
         pre_t, myst_texs = split_by_regex(main_t, r'\\rubricstext\{Thứ [^}]+\}')
         assert len(myst_texs) == 5, (idx, len(myst_texs))
-        pre_h, _ = T.to_html(pre_t)
-        post_h, _ = T.to_html(post_t)
+        m_pre = re.match(r'^(?:\\par\s*|\\gresetinitiallines\{[^}]*\}\s*)*\\rubricstext\{([^{}]*)\}\s*(.*)', pre_t.strip(), flags=re.S)
+        pre_h = '<p><span class="do nghieng">%s</span></p>\n%s' % (T.esc(m_pre.group(1).strip()), merge_binhca_block(m_pre.group(2)))
+        m_post = re.match(r'^\\rubricstext\{([^{}]*)\}\s*(.*)', post_t.strip(), flags=re.S)
+        post_h = '<p><span class="do nghieng">%s</span></p>\n%s' % (T.esc(m_post.group(1).strip()), merge_binhca_block(m_post.group(2)))
         myst_hs = []
         for mt in myst_texs:
             m = re.match(r'^\\rubricstext\{([^{}]*)\}\s*(.*)', mt, flags=re.S)
             ht = '    <h2 class="prayer-title">%s</h2>\n' % T.esc(m.group(1).strip())
-            bh, _ = T.to_html(m.group(2))
-            myst_hs.append(ht + bh)
+            myst_hs.append(ht + merge_binhca_block(m.group(2)))
         s7.append({'slug': slug, 'label': label, 'h2': h2, 'pre': pre_h, 'mysteries': myst_hs, 'post': post_h})
     emit_rosary_pages('rosabinhca', 'Phép lần hạt ngắm bằng Bình ca Latinh',
                       'Phép lần hạt ngắm bằng Bình ca Latinh', s7, prayers_vi, has_chant=True)
