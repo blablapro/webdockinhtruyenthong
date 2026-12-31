@@ -1988,19 +1988,31 @@
       if (prefix.endsWith('thứ')) return 'Phiên canh ' + ord;
       return prefix + ' ' + ord;
     });
-    // Chuẩn phát âm một số tên riêng An Nam xưa để giọng TTS đọc tự nhiên
-    s = s
-      .replace(/\bJêsu\b/gi, 'Giê-su')
-      .replace(/\bJêrusalem\b/gi, 'Giê-ru-sa-lem')
-      .replace(/\bJacobê\b/gi, 'Gia-cô-bê')
-      .replace(/\bJoanne\b/gi, 'Giô-an-nê')
-      .replace(/\bJuong\b/gi, 'Du-ông')
-      .replace(/\bKirixitô\b/gi, 'Ki-ri-xi-tô')
-      .replace(/\bKhirixitô\b/gi, 'Ki-ri-xi-tô')
-      .replace(/\bÊvan\b/gi, 'Ê-van')
-      .replace(/\bRoma\b/gi, 'Rô-ma')
-      .replace(/\bMissa\b/gi, 'Mi-xa')
-      .replace(/\bAmen\b/g, 'A-men');
+    // Chuẩn phát âm từ điển mở rộng (tải từ manifest.json) hoặc danh sách mặc định
+    if (AUDIO_MANIFEST && AUDIO_MANIFEST.dict) {
+      if (!AUDIO_MANIFEST._dictRules) {
+        AUDIO_MANIFEST._dictRules = Object.entries(AUDIO_MANIFEST.dict)
+          .sort((a, b) => b[0].length - a[0].length)
+          .map(([k, v]) => {
+            const escK = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            return [new RegExp('(?:^|(?<=[^\\p{L}]))' + escK + '(?:$|(?=[^\\p{L}]))', k === 'Amen' ? 'gu' : 'giu'), v];
+          });
+      }
+      AUDIO_MANIFEST._dictRules.forEach(([re, sub]) => { s = s.replace(re, sub); });
+    } else {
+      s = s
+        .replace(/\bJêsu\b/gi, 'Giê-su')
+        .replace(/\bJêrusalem\b/gi, 'Giê-ru-sa-lem')
+        .replace(/\bJacobê\b/gi, 'Gia-cô-bê')
+        .replace(/\bJoanne\b/gi, 'Giô-an-nê')
+        .replace(/\bJuong\b/gi, 'Du-ông')
+        .replace(/\bKirixitô\b/gi, 'Ki-ri-xi-tô')
+        .replace(/\bKhirixitô\b/gi, 'Ki-ri-xi-tô')
+        .replace(/\bÊvan\b/gi, 'Ê-van')
+        .replace(/\bRoma\b/gi, 'Rô-ma')
+        .replace(/\bMissa\b/gi, 'Mi-xa')
+        .replace(/\bAmen\b/g, 'A-men');
+    }
     return s;
   }
 
